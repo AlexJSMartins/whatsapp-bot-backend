@@ -1,0 +1,30 @@
+# Arquivos de Dependências e Cache
+node_modules
+.npm
+.vite
+
+# Arquivos de Build (Saída da compilação)
+dist
+.output
+
+# Arquivos de Log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Arquivos do Sistema Operacional
+.DS_Store
+Thumbs.db
+
+# Arquivos de Configuração do Editor
+.vscode/
+
+# Arquivos de Sessão (Legado)
+.baileys_auth/
+
+# Credenciais e Segredos
+.env
+.env.local
+.env.*.local
+firebase-credentials.json
