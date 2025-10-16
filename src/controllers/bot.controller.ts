@@ -5,7 +5,6 @@ import {
     getConversationState,
     createConversationState,
     updateConversationState,
-    HistoryMessage,
     MessagePart
 } from '../services/firebase.service';
 import {
