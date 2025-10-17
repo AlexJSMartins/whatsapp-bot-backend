@@ -81,13 +81,23 @@ export async function sendAudioMessage(to: string, url: string) {
 }
 
 /**
+ * Envia um vídeo a partir de uma URL pública.
+ * @param to - Número do destinatário.
+ * @param url - URL pública do vídeo.
+ * @param caption - Legenda do vídeo (opcional).
+ */
+export async function sendVideoMessage(to: string, url: string, caption = '') {
+    await sendMessagePayload({ messaging_product: "whatsapp", to, type: "video", video: { link: url, caption } });
+}
+
+/**
  * Envia um documento a partir de uma URL pública.
  * @param to - Número do destinatário.
  * @param url - URL pública do documento (ex: https://.../documento.pdf).
  * @param fileName - Nome do arquivo que aparecerá para o usuário.
  */
-export async function sendDocumentMessage(to: string, url:string, fileName = 'Documento.pdf') {
-     const payload = {
+export async function sendDocumentMessage(to: string, url: string, fileName = 'Documento.pdf') {
+    const payload = {
         messaging_product: "whatsapp",
         to: to,
         type: "document",

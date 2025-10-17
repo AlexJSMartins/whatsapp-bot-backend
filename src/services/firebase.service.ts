@@ -5,7 +5,7 @@ import admin from 'firebase-admin';
 // =======================================================
 
 export interface MessagePart {
-  type: 'text' | 'image' | 'document' | 'audio';
+  type: 'text' | 'image' | 'document' | 'audio' | 'video';
   text: string;
   mediaUrl?: string;
 }
@@ -36,6 +36,8 @@ function initializeFirebase() {
     if (admin.apps.length === 0) {
       admin.initializeApp({
         credential: admin.credential.cert(serviceAccount)
+
+
       });
     }
     console.log('✅ Conectado ao Firebase Firestore!');
@@ -53,32 +55,32 @@ const db = admin.firestore();
 // =======================================================
 
 export async function getConversationState(userId: string): Promise<ConversationState | null> {
-    const doc = await db.collection('conversations').doc(userId).get();
-    if (!doc.exists) {
-        return null;
-    }
-    return doc.data() as ConversationState;
+  const doc = await db.collection('conversations').doc(userId).get();
+  if (!doc.exists) {
+    return null;
+  }
+  return doc.data() as ConversationState;
 }
 
 export async function createConversationState(userId: string, data: Partial<ConversationState>): Promise<void> {
-    const initialState = {
-      currentProductId: null,
-      currentStep: 1,
-      userName: null,
-      status: 'AWAITING_NAME',
-      history: [],
-      botStatus: 'ACTIVE',
-      ...data,
-      lastContact: admin.firestore.FieldValue.serverTimestamp(),
-    };
-    await db.collection('conversations').doc(userId).set(initialState);
+  const initialState = {
+    currentProductId: null,
+    currentStep: 1,
+    userName: null,
+    status: 'AWAITING_NAME',
+    history: [],
+    botStatus: 'ACTIVE',
+    ...data,
+    lastContact: admin.firestore.FieldValue.serverTimestamp(),
+  };
+  await db.collection('conversations').doc(userId).set(initialState);
 }
 
 export async function updateConversationState(userId: string, data: Partial<ConversationState>): Promise<void> {
-    await db.collection('conversations').doc(userId).update({
-      ...data,
-      lastContact: admin.firestore.FieldValue.serverTimestamp()
-    });
+  await db.collection('conversations').doc(userId).update({
+    ...data,
+    lastContact: admin.firestore.FieldValue.serverTimestamp()
+  });
 }
 
 export async function saveMessage(userId: string, role: 'user' | 'model', messagePayload: MessagePart): Promise<void> {
@@ -98,7 +100,7 @@ export async function saveMessage(userId: string, role: 'user' | 'model', messag
 }
 
 export async function getAllProducts(): Promise<any[]> {
-    const snapshot = await db.collection('products').get();
-    if (snapshot.empty) return [];
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const snapshot = await db.collection('products').get();
+  if (snapshot.empty) return [];
+  return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }
