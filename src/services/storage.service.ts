@@ -4,7 +4,7 @@ import * as ftp from 'basic-ftp';
 import { v4 as uuidv4 } from 'uuid';
 import { Readable } from 'stream';
 
-// Configurações do SFTP (sem alterações)
+// Configurações do SFTP para HostGator
 const config = {
   host: process.env.HG_HOST,
   port: parseInt(process.env.HG_PORT || '21', 10),
@@ -13,7 +13,7 @@ const config = {
   secure: true,
 };
 
-// ✅ NOVA FUNÇÃO: Deleta um arquivo específico do servidor FTP.
+//  Deleta um arquivo específico do servidor FTP.
 async function deleteFileFromHostGator(remotePath: string) {
   const client = new ftp.Client();
   try {
@@ -49,7 +49,7 @@ export const uploadFileToHostGator = async (file: Express.Multer.File): Promise<
     await client.uploadFrom(readableStream, remotePath);
     console.log(`Arquivo enviado com sucesso para: ${remotePath}`);
 
-    // ✅ AGENDAMENTO DA EXCLUSÃO
+    // AGENDAMENTO DA EXCLUSÃO
     // O tempo é em milissegundos (5 minutos * 60 segundos * 1000 ms)
     const FIVE_MINUTES = 5 * 60 * 1000;
     setTimeout(() => {

@@ -2,15 +2,19 @@ import { Request, Response } from 'express';
 import axios from 'axios';
 import { config } from '../config';
 import { processMessage } from './bot.controller';
-import { saveMessage, updateConversationState } from '../services/firebase.service';
+import { getTenantIdByPhoneNumberId, saveMessage, updateConversationState } from '../services/firebase.service';
 import { uploadFileToHostGator } from '../services/storage.service';
 import {
   sendTextMessage,
   sendImageMessage,
   sendDocumentMessage,
   sendAudioMessage,
-  sendVideoMessage
+  sendVideoMessage,
+  markMessageAsRead,
 } from '../services/whatsapp.service';
+
+
+
 
 /**
  * Verifica a assinatura do Webhook da Meta.
@@ -36,46 +40,130 @@ export const verifyWebhook = (req: Request, res: Response) => {
 /**
  * Recebe e processa eventos de mensagens do WhatsApp.
  */
-export const handleWebhookEvent = (req: Request, res: Response) => {
-  const body = req.body;
+/**
+ * Recebe e processa eventos de mensagens do WhatsApp.
+ * Atua como um roteador, identificando o "inquilino" (tenant),
+ * o tipo de mensagem (texto, clique em lista), e encaminhando
+ * para a lógica de processamento correta.
+ */
+export const handleWebhookEvent = async (req: Request, res: Response) => {
+    const body = req.body;
 
-  if (body.object === 'whatsapp_business_account' && body.entry) {
-    body.entry.forEach((entry: any) => {
-      const change = entry.changes[0];
+    // Garante que o evento é uma mensagem válida do WhatsApp
+    if (body.object === 'whatsapp_business_account' && body.entry) {
+        try {
+            const change = body.entry[0].changes[0];
+            // Verifica se o evento é de mensagem
+            if (change.field === 'messages' && change.value.messages) {
+                const message = change.value.messages[0];
+                const phoneNumberId = change.value.metadata.phone_number_id;
+                const from = message.from; // ID do cliente
 
-      if (change.field === 'messages' && change.value.messages) {
-        const message = change.value.messages[0];
+                if (message.id) {
+                  await markMessageAsRead(message.id);
+                  
+                }
 
-        if (message.type === 'text') {
-          const from = message.from;
-          const msg_body = message.text.body;
-          console.log(`Disparando lógica do bot para ${from}...`);
-          processMessage(from, msg_body);
+                // 1. Consulta o Firebase para obter o tenantId associado a este número
+                const tenantId = await getTenantIdByPhoneNumberId(phoneNumberId);
+
+                if (tenantId) {
+                    const conversationId = `${tenantId}_${from}`;
+                    let userMessageText = '';
+                    let triggerFunnelNow = false; // Flag para iniciar o funil imediatamente
+
+                    // 2. Determina o tipo de mensagem e extrai o conteúdo relevante
+                    if (message.type === 'text') {
+                        userMessageText = message.text.body;
+                        console.log(`[${tenantId}] Mensagem de texto recebida de ${from}: "${userMessageText}"`);
+
+                    } else if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
+                        userMessageText = message.interactive.list_reply.title; // Título do item clicado
+                        const selectedProductId = message.interactive.list_reply.id; // ID que definimos (ex: "product_visage_dor")
+                        
+                        // Extrai o ID real do produto do ID do item da lista
+                        const productId = selectedProductId.startsWith('product_') 
+                                        ? selectedProductId.substring(8) 
+                                        : selectedProductId; 
+                                        
+                        console.log(`[${tenantId}] Usuário ${from} selecionou produto via lista: ${userMessageText} (ID: ${productId})`);
+
+                        // ATUALIZA O ESTADO IMEDIATAMENTE NO FIREBASE
+                        await updateConversationState(conversationId, { 
+                            currentProductId: productId, 
+                            status: 'IN_FUNNEL', // Muda o status para indicar que o funil deve começar
+                            currentStep: 0 // Reseta o step para garantir início do funil
+                        });
+                        triggerFunnelNow = true; // Sinaliza para processMessage iniciar o funil
+
+                    } else if (message.type === 'interactive' && message.interactive?.type === 'button_reply') {
+                        userMessageText = message.interactive.button_reply.title; // Texto do botão clicado
+                        const selectedButtonId = message.interactive.button_reply.id; // ID do botão
+                        console.log(`[${tenantId}] Usuário ${from} clicou no botão: ${userMessageText} (ID: ${selectedButtonId})`);
+                        // Adicione lógica aqui se precisar tratar cliques em botões específicos
+                    }
+                    // Adicione 'else if' para outros tipos (imagem, áudio, etc.) se necessário
+
+                    // 3. Roteia para a lógica principal do bot se houver texto ou se for para iniciar o funil
+                    if (userMessageText || triggerFunnelNow) {
+                        console.log(`[${tenantId}] Roteando para processMessage (triggerFunnelNow=${triggerFunnelNow})...`);
+                        processMessage(tenantId, from, conversationId, userMessageText, triggerFunnelNow);
+                    } else {
+                         console.log(`[${tenantId}] Recebido tipo de mensagem não tratado ou sem texto: ${message.type}`);
+                    }
+
+                } else {
+                    console.error(`ERRO CRÍTICO: Mensagem recebida para um Phone Number ID (${phoneNumberId}) não registrado na coleção 'whatsapp_numbers' do Firebase.`);
+                    // Considerar notificar um administrador ou tratar este caso
+                }
+            } else {
+                 console.log("Recebido evento não relacionado a mensagens:", change.field);
+            }
+        } catch (error) {
+            console.error("❌ Erro grave ao processar o webhook:", error);
         }
-      }
-    });
-  }
-  res.sendStatus(200);
+    }
+    
+    // Responde 200 OK imediatamente para a Meta, independentemente do sucesso do processamento.
+    res.sendStatus(200);
 };
 
 /**
  * Busca o nome e a URL da foto de perfil de um contato.
  */
 export const getContactInfo = async (req: Request, res: Response) => {
-  const { userId } = req.params;
-  if (!config.meta.accessToken) {
-    return res.status(500).json({ error: 'Token de acesso não configurado no servidor.' });
-  }
-  const url = `https://graph.facebook.com/${config.meta.apiVersion}/${userId}?fields=name,profile_picture_url`;
-  try {
-    const response = await axios.get(url, {
-      headers: { 'Authorization': `Bearer ${config.meta.accessToken}` }
-    });
-    res.status(200).json(response.data);
-  } catch (error: any) {
-    console.error("Erro ao buscar informações do contato:", error.response?.data || error.message);
-    res.status(500).json({ error: 'Falha ao buscar informações do contato.' });
-  }
+    // Recebe o ID da conversa, ex: 'tenant_saviora_999999999999'
+    const conversationId = req.params.userId; // O nome do parâmetro na rota é userId
+
+    // Extrai o ID do usuário (WhatsApp ID) do ID da conversa
+    const parts = conversationId.split('_');
+    const waId = parts.length > 1 ? parts[parts.length - 1] : conversationId; // Pega a última parte ou usa o ID inteiro se não houver '_'
+
+    console.log(`Buscando info para waId: ${waId} (extraído de ${conversationId})`);
+
+    if (!config.meta.accessToken) {
+        return res.status(500).json({ error: 'Token de acesso não configurado.' });
+    }
+
+    // Usa o waId extraído na URL da API
+    const url = `https://graph.facebook.com/${config.meta.apiVersion}/${waId}?fields=name,profile_picture_url`;
+
+    try {
+        const response = await axios.get(url, {
+            headers: { 'Authorization': `Bearer ${config.meta.accessToken}` }
+        });
+        res.status(200).json(response.data);
+    } catch (error: any) {
+        // Log específico para erro 404 (usuário não encontrado ou sem permissão)
+        if (error.response?.status === 404 || error.response?.data?.error?.code === 100) {
+            console.warn(`[getContactInfo] Informações não encontradas ou sem permissão para waId: ${waId}. (Erro Meta: ${error.response.data.error.message})`);
+            // Retorna um objeto vazio ou com dados parciais para o frontend não quebrar
+            res.status(200).json({ name: waId, id: waId }); // Retorna o próprio número como nome
+        } else {
+            console.error(`[getContactInfo] Erro ao buscar informações para waId ${waId}:`, error.response?.data || error.message);
+            res.status(500).json({ error: 'Falha ao buscar informações do contato.' });
+        }
+    }
 };
 
 /**
@@ -96,9 +184,7 @@ export const sendMessageFromHuman = async (req: Request, res: Response) => {
   }
 };
 
-/**
- * Recebe um arquivo do painel CRM, faz o upload, envia para o cliente e salva no histórico.
- */
+
 /**
  * Recebe um arquivo do painel CRM, faz o upload, envia para o cliente e salva no histórico.
  */
@@ -114,7 +200,7 @@ export const sendMediaFromHuman = async (req: Request, res: Response) => {
     console.log(`Iniciando upload para: ${to}, arquivo: ${file.originalname}`);
     const publicUrl = await uploadFileToHostGator(file);
 
-    // ✅ Esta variável agora é compatível com o tipo MessagePart
+    // Esta variável é compatível com o tipo MessagePart
     let messageType: 'image' | 'document' | 'video' | 'audio' = 'document';
 
     if (file.mimetype.startsWith('image/')) {
@@ -125,13 +211,13 @@ export const sendMediaFromHuman = async (req: Request, res: Response) => {
       await sendAudioMessage(to, publicUrl);
     } else if (file.mimetype.startsWith('video/')) {
       messageType = 'video';
-      await sendVideoMessage(to, publicUrl, file.originalname); // ✅ Esta chamada agora funciona
+      await sendVideoMessage(to, publicUrl, file.originalname); 
     } else {
       messageType = 'document';
       await sendDocumentMessage(to, publicUrl, file.originalname);
     }
 
-    // ✅ O objeto que passamos para saveMessage agora é válido
+    // Salva a mensagem de mídia no histórico da conversa
     await saveMessage(to, 'model', {
       type: messageType,
       text: file.originalname,

@@ -12,7 +12,7 @@ import {
 
 const router = Router();
 
-// ✅ 2. Configure o multer para armazenar o arquivo na memória
+//  multer para armazenar o arquivo na memória
 const upload = multer({ storage: multer.memoryStorage() });
 
 // Rota para verificação do webhook (exigida pela Meta)
