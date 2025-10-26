@@ -7,6 +7,8 @@ import {
     toggleBotStatus,
     getContactInfo,
     sendMediaFromHuman,
+    handleTagUpdate,
+    
 
 } from '../../controllers/whatsapp.controller';
 
@@ -31,5 +33,8 @@ router.get('/contact/:userId', getContactInfo);
 
 // A rota usa o middleware 'upload.single('file')' para processar o arquivo
 router.post('/media', upload.single('file'), sendMediaFromHuman);
+
+// Rota para adicionar ou remover tags de uma conversa
+router.post('/conversation/:conversationId/tags', handleTagUpdate);
 
 export default router;

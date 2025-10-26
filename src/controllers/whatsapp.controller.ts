@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import axios from 'axios';
 import { config } from '../config';
 import { processMessage } from './bot.controller';
-import { getTenantIdByPhoneNumberId, saveMessage, updateConversationState } from '../services/firebase.service';
+import { getTenantIdByPhoneNumberId, saveMessage, updateConversationState, addTagToConversation, removeTagFromConversation } from '../services/firebase.service';
 import { uploadFileToHostGator } from '../services/storage.service';
 import {
   sendTextMessage,
@@ -249,5 +249,30 @@ export const toggleBotStatus = async (req: Request, res: Response) => {
   } catch (error) {
     console.error("Erro ao alternar status do bot:", error);
     res.status(500).json({ error: 'Falha ao atualizar status do bot.' });
+  }
+};
+
+
+// ✅ ADICIONE ESTA NOVA FUNÇÃO COMPLETA
+export const handleTagUpdate = async (req: Request, res: Response) => {
+  const { conversationId } = req.params;
+  const { tag, action } = req.body; // action será 'add' ou 'remove'
+
+  if (!tag || !action || !['add', 'remove'].includes(action)) {
+    return res.status(400).json({ error: 'Os campos "tag" e "action" (\'add\' ou \'remove\') são obrigatórios.' });
+  }
+
+  try {
+    if (action === 'add') {
+      await addTagToConversation(conversationId, tag);
+    } else if (action === 'remove') {
+      await removeTagFromConversation(conversationId, tag);
+    }
+    
+    console.log(`[Tags] Tag '${tag}' foi '${action}' da conversa ${conversationId}`);
+    res.status(200).json({ success: true, message: `Tag ${action} com sucesso.` });
+  } catch (error) {
+    console.error(`[Tags] Erro ao atualizar tags para ${conversationId}:`, error);
+    res.status(500).json({ error: 'Falha ao atualizar tag.' });
   }
 };

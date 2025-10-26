@@ -147,3 +147,24 @@ export async function getTenantIdByPhoneNumberId(phoneNumberId: string): Promise
   }
 }
 
+
+/**
+ * Adiciona uma tag a um documento de conversa.
+ * Usa arrayUnion para evitar duplicatas.
+ */
+export async function addTagToConversation(conversationId: string, tag: string): Promise<void> {
+  const conversationRef = db.collection('conversations').doc(conversationId);
+  await conversationRef.update({
+    tags: admin.firestore.FieldValue.arrayUnion(tag.trim())
+  });
+}
+
+/**
+ * Remove uma tag de um documento de conversa.
+ */
+export async function removeTagFromConversation(conversationId: string, tag: string): Promise<void> {
+  const conversationRef = db.collection('conversations').doc(conversationId);
+  await conversationRef.update({
+    tags: admin.firestore.FieldValue.arrayRemove(tag)
+  });
+}
