@@ -1,4 +1,7 @@
+// src/services/firebase.service.ts
+
 import admin from 'firebase-admin';
+
 
 // =======================================================
 // INTERFACES (Definições de Tipos)
@@ -8,6 +11,9 @@ export interface MessagePart {
   type: 'text' | 'image' | 'document' | 'audio' | 'video';
   text: string;
   mediaUrl?: string;
+  raw?: any;
+  timestamp?: string;
+  status?: 'pending' | 'sent' | 'delivered' | 'failed';
 }
 
 export interface HistoryMessage {
@@ -21,6 +27,11 @@ export interface ConversationState {
   currentProductId: string | null;
   currentStep: number;
   userName: string | null;
+  userId?: string;
+  profilePic?: string | null;
+  lastUserMessage?: string;
+  lastMessageAt?: admin.firestore.Timestamp;
+  
   status: 'AWAITING_NAME' | 'SELECTING_PRODUCT' | 'IN_FUNNEL' | 'WAITING_GEMINI' | 'COMPLETED';
   history: HistoryMessage[];
   botStatus?: 'ACTIVE' | 'PAUSED';
@@ -86,10 +97,11 @@ export async function createConversationState(conversationId: string, data: Part
  * 
  */
 export async function updateConversationState(conversationId: string, data: Partial<ConversationState>): Promise<void> {
-  await db.collection('conversations').doc(conversationId).update({
+  
+  await db.collection('conversations').doc(conversationId).set({
     ...data,
     lastContact: admin.firestore.FieldValue.serverTimestamp()
-  });
+  }, { merge: true });
 }
 
 /**
@@ -99,17 +111,31 @@ export async function saveMessage(conversationId: string, role: 'user' | 'model'
   const conversationRef = db.collection('conversations').doc(conversationId);
   const now = admin.firestore.Timestamp.now();
 
+  // Garante que o histórico existe
+  const docSnap = await conversationRef.get();
+  const existingData = docSnap.exists ? docSnap.data() || {} : {};
+  const history = existingData.history || [];
+
   const newMessage = {
     role,
-    parts: [messagePayload],
+    parts: [
+      {
+        ...messagePayload,
+        status: messagePayload.status || (role === 'user' ? 'pending' : 'sent'),
+      }
+    ],
     timestamp: now
   };
 
-  await conversationRef.update({
-    history: admin.firestore.FieldValue.arrayUnion(newMessage),
+  history.push(newMessage);
+
+  await conversationRef.set({
+    ...existingData,
+    history,
     lastContact: now
-  });
+  }, { merge: true });
 }
+
 
 /**
  * Busca todos os produtos de um inquilino (tenant) específico.
@@ -167,4 +193,29 @@ export async function removeTagFromConversation(conversationId: string, tag: str
   await conversationRef.update({
     tags: admin.firestore.FieldValue.arrayRemove(tag)
   });
+}
+
+
+// ✅ Correção: agora atualiza o status dentro do array "history" da collection "conversations"
+export async function updateMessageStatus(conversationId: string, messageText: string, newStatus: string): Promise<void> {
+  const ref = db.collection('conversations').doc(conversationId);
+  const doc = await ref.get();
+  if (!doc.exists) {
+    console.warn(`⚠️ Conversa ${conversationId} não encontrada ao tentar atualizar status.`);
+    return;
+  }
+
+  const data = doc.data() || {};
+  const history = data.history || [];
+
+  // Encontra e atualiza a mensagem que bate com o texto informado
+  const updatedHistory = history.map((msg: any) => {
+    if (msg.parts && msg.parts[0]?.text === messageText && msg.role === 'user') {
+      msg.parts[0].status = newStatus;
+    }
+    return msg;
+  });
+
+  await ref.update({ history: updatedHistory });
+  console.log(`✅ Status da mensagem "${messageText}" atualizado para "${newStatus}" em ${conversationId}`);
 }

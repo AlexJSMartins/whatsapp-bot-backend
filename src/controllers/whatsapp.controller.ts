@@ -1,5 +1,7 @@
+// src/controllers/whatsapp.controller.ts
 import { Request, Response } from 'express';
 import axios from 'axios';
+import admin from 'firebase-admin';
 import { config } from '../config';
 import { processMessage } from './bot.controller';
 import { getTenantIdByPhoneNumberId, saveMessage, updateConversationState, addTagToConversation, removeTagFromConversation } from '../services/firebase.service';
@@ -53,7 +55,6 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
   if (body.object === 'whatsapp_business_account' && body.entry) {
     try {
       const change = body.entry[0].changes[0];
-
       // Verifica se o evento é de mensagem
       if (change.field === 'messages' && change.value.messages) {
         const message = change.value.messages[0];
@@ -62,9 +63,10 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
 
         if (message.id) {
           await markMessageAsRead(message.id);
+
         }
 
-        // Consulta o Firebase para obter o tenantId associado a este número
+        // 1. Consulta o Firebase para obter o tenantId associado a este número
         const tenantId = await getTenantIdByPhoneNumberId(phoneNumberId);
 
         if (tenantId) {
@@ -72,102 +74,90 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
           let userMessageText = '';
           let triggerFunnelNow = false; // Flag para iniciar o funil imediatamente
 
-          // ================================
-          // 🔹 1. Tratamento de mídias
-          // ================================
-          const mediaTypes = ['audio', 'image', 'video', 'document', 'sticker'];
-          if (mediaTypes.includes(message.type)) {
-            console.log(`[${tenantId}] Usuário ${from} enviou uma mídia (${message.type}).`);
+          // 2. Determina o tipo de mensagem e extrai o conteúdo relevante
+          // Também captura informações do contato (nome, foto de perfil etc.)
+          const contact = change.value.contacts?.[0];
+          const profile = contact?.profile || {};
+          const contactName = profile.name || from;
+          const profilePic = contact?.profile_pic_url || null;
 
-            let aviso;
-            switch (message.type) {
-              case 'audio':
-                aviso = "🎧 Ainda não consigo ouvir áudios 😅. Me envie sua mensagem em texto, por favor.";
-                break;
-              case 'image':
-                aviso = "📸 Legal essa imagem! Mas preciso que me envie em texto pra eu entender melhor 😉.";
-                break;
-              case 'video':
-                aviso = "🎥 Ainda não consigo assistir vídeos 😅. Pode me escrever o que deseja?";
-                break;
-              case 'document':
-                aviso = "📄 Recebi seu arquivo! Mas pra continuar, preciso que me envie sua mensagem em texto, por favor.";
-                break;
-              default:
-                aviso = "📎 No momento consigo entender apenas mensagens de texto 😅. Me envie sua mensagem escrita, por favor.";
-            }
+          console.log(`[${tenantId}] Contato identificado: ${contactName} (${from})`);
 
-            // Marca como lida e envia resposta
-            await markMessageAsRead(message.id);
-            await sendTextMessage(from, aviso);
-
-            // Salva no histórico
-            await saveMessage(conversationId, 'model', { type: 'text', text: aviso });
-
-            // Entra no fluxo genérico
-            userMessageText = "fluxo generico";
-            console.log(`[${tenantId}] Mídia (${message.type}) tratada — redirecionando para fluxo genérico.`);
+          //  atualiza dados básicos do contato no Firestore (nome, foto, número)
+          try {
+            await updateConversationState(conversationId, {
+              userId: from,
+              userName: contactName,
+              profilePic: profilePic,
+              lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
+            });
+            console.log(`[${tenantId}] Dados do contato atualizados: ${contactName}`);
+          } catch (error) {
+            console.warn(`[${tenantId}] Falha ao atualizar dados do contato:`, error);
           }
 
-          // ================================
-          // 🔹 2. Texto normal
-          // ================================
-          else if (message.type === 'text') {
+
+          if (message.type === 'text') {
             userMessageText = message.text.body;
-            console.log(`[${tenantId}] Mensagem de texto recebida de ${from}: "${userMessageText}"`);
-          }
+            console.log(`[${tenantId}] Mensagem de texto recebida de ${contactName}: "${userMessageText}"`);
 
-          // ================================
-          // 🔹 3. Mensagens interativas (listas, botões)
-          // ================================
-          else if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
-            userMessageText = message.interactive.list_reply.title;
-            const selectedProductId = message.interactive.list_reply.id;
+          } else if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
+            userMessageText = message.interactive.list_reply.title; // Título do item clicado
+            const selectedProductId = message.interactive.list_reply.id; // ID que definimos (ex: "product_visage_dor")
+
+            // Extrai o ID real do produto do ID do item da lista
             const productId = selectedProductId.startsWith('product_')
               ? selectedProductId.substring(8)
               : selectedProductId;
 
             console.log(`[${tenantId}] Usuário ${from} selecionou produto via lista: ${userMessageText} (ID: ${productId})`);
 
+            // ATUALIZA O ESTADO IMEDIATAMENTE NO FIREBASE
             await updateConversationState(conversationId, {
               currentProductId: productId,
-              status: 'IN_FUNNEL',
-              currentStep: 0
+              status: 'IN_FUNNEL', // Muda o status para indicar que o funil deve começar
+              currentStep: 0 // Reseta o step para garantir início do funil
             });
-            triggerFunnelNow = true;
-          }
+            triggerFunnelNow = true; // Sinaliza para processMessage iniciar o funil
 
-          else if (message.type === 'interactive' && message.interactive?.type === 'button_reply') {
-            userMessageText = message.interactive.button_reply.title;
-            const selectedButtonId = message.interactive.button_reply.id;
+          } else if (message.type === 'interactive' && message.interactive?.type === 'button_reply') {
+            userMessageText = message.interactive.button_reply.title; // Texto do botão clicado
+            const selectedButtonId = message.interactive.button_reply.id; // ID do botão
             console.log(`[${tenantId}] Usuário ${from} clicou no botão: ${userMessageText} (ID: ${selectedButtonId})`);
+            // Adicione lógica aqui se precisar tratar cliques em botões específicos
           }
+          // Adicione 'else if' para outros tipos (imagem, áudio, etc.) se necessário
 
-          // ================================
-          // 🔹 4. Encaminha para o processador
-          // ================================
+          // 3. Roteia para a lógica principal do bot se houver texto ou se for para iniciar o funil
           if (userMessageText || triggerFunnelNow) {
             console.log(`[${tenantId}] Roteando para processMessage (triggerFunnelNow=${triggerFunnelNow})...`);
-            processMessage(tenantId, from, conversationId, userMessageText, triggerFunnelNow);
+            processMessage(
+              tenantId,
+              from,
+              conversationId,
+              userMessageText,
+              triggerFunnelNow
+            );
           } else {
-            console.log(`[${tenantId}] Tipo de mensagem não tratado: ${message.type}`);
+            console.log(`[${tenantId}] Recebido tipo de mensagem não tratado ou sem texto: ${message.type}`);
           }
 
+
         } else {
-          console.error(`❌ ERRO CRÍTICO: Phone Number ID (${phoneNumberId}) não registrado no Firebase.`);
+          console.error(`ERRO CRÍTICO: Mensagem recebida para um Phone Number ID (${phoneNumberId}) não registrado na coleção 'whatsapp_numbers' do Firebase.`);
+          // Considerar notificar um administrador ou tratar este caso
         }
       } else {
-        console.log("Evento recebido não é de mensagem:", change.field);
+        console.log("Recebido evento não relacionado a mensagens:", change.field);
       }
     } catch (error) {
       console.error("❌ Erro grave ao processar o webhook:", error);
     }
   }
 
-  // Retorna 200 OK para o WhatsApp
+  // Responde 200 OK imediatamente para a Meta, independentemente do sucesso do processamento.
   res.sendStatus(200);
 };
-
 
 /**
  * Busca o nome e a URL da foto de perfil de um contato.

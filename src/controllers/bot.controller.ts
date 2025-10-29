@@ -1,4 +1,4 @@
-// src/controllers/bot.controller.ts (VERSÃO COMPLETA E CORRIGIDA)
+// src/controllers/bot.controller.ts 
 
 import { getGeminiResponse } from '../services/gemini.service';
 import {
@@ -9,7 +9,8 @@ import {
     updateConversationState,
     MessagePart,
     getTenantConfig,
-    ConversationState, // ✅ Importa o tipo 'ConversationState'
+    ConversationState,
+    updateMessageStatus, // ✅ Importa o tipo 'ConversationState'
 } from '../services/firebase.service';
 import {
     sendTextMessage,
@@ -161,15 +162,19 @@ export async function processMessage(
             getTenantConfig(tenantId),
             getProductsForTenant(tenantId)
         ]);
-        
+
         if (!tenantConfigData) {
-             throw new Error(`Configuração não encontrada para o inquilino: ${tenantId}`);
+            throw new Error(`Configuração não encontrada para o inquilino: ${tenantId}`);
         }
-        const tenantConfig = tenantConfigData; 
+        const tenantConfig = tenantConfigData;
 
         if (conversationState?.botStatus === 'PAUSED') {
             console.log(`Bot está PAUSADO para a conversa ${conversationId}. Ignorando mensagem.`);
-            await saveMessage(conversationId, 'user', { type: 'text', text: userMessageText });
+            await saveMessage(conversationId, 'user', {
+                type: 'text',
+                text: userMessageText,
+                status: 'pending'
+            });
             return;
         }
 
@@ -183,32 +188,42 @@ export async function processMessage(
                 currentProductId: matchedProduct ? matchedProduct.id : null,
                 tenantId: tenantId
             });
-            
-            await saveMessage(conversationId, 'user', { type: 'text', text: userMessageText });
-            
+
+            await saveMessage(conversationId, 'user', {
+                type: 'text',
+                text: userMessageText,
+                status: 'pending'
+            });
+
             let welcomeText: string;
             if (matchedProduct) {
                 welcomeText = `Olá, tudo bem? Que legal que você se interessou pelo *${matchedProduct.name}*! ✨ Eu sou a ${tenantConfig.botName || 'nossa assistente'} e estou aqui para te ajudar a conhecer tudo sobre ele. Mas primeiro, me diz seu nome para a gente se conhecer melhor:`;
             } else {
-                 welcomeText = tenantConfig.welcomeMessage || `Olá! Sou ${tenantConfig.botName || 'nossa assistente'}. Como posso te chamar?`;
+                welcomeText = tenantConfig.welcomeMessage || `Olá! Sou ${tenantConfig.botName || 'nossa assistente'}. Como posso te chamar?`;
             }
-            
+
             if (!welcomeText) {
-                 console.error(`[${tenantId}] Falha crítica: welcomeText está undefined ou vazio.`);
-                 welcomeText = "Olá! Como posso ajudar?";
+                console.error(`[${tenantId}] Falha crítica: welcomeText está undefined ou vazio.`);
+                welcomeText = "Olá! Como posso ajudar?";
             }
-            
+
             // Envia "digitando..." antes da primeira resposta
             /* sendPresenceUpdate(userId, 'typing');
             await new Promise(resolve => setTimeout(resolve, 2000)); // Pausa para o "digitando" */
-            
+
             await sendTextMessage(userId, welcomeText);
             await saveMessage(conversationId, 'model', { type: 'text', text: welcomeText });
+            await updateMessageStatus(conversationId, userMessageText, 'respondido');
+
 
         } else {
             // LÓGICA PARA CONVERSA EXISTENTE
             if (userMessageText) {
-                 await saveMessage(conversationId, 'user', { type: 'text', text: userMessageText });
+                await saveMessage(conversationId, 'user', {
+                    type: 'text',
+                    text: userMessageText,
+                    status: 'pending'
+                });
             }
             console.log(`[${conversationId}] Status atual: ${conversationState.status}, Trigger: ${triggerFunnelNow}, ProdID: ${conversationState.currentProductId}`);
 
@@ -220,47 +235,49 @@ export async function processMessage(
                 if (product?.salesFunnel && Array.isArray(product.salesFunnel) && product.salesFunnel.length > 0) {
                     console.log(`[${conversationId}] salesFunnel VÁLIDO. Executando...`);
                     // ✅ CORREÇÃO: Passa 'conversationState'
-                    await executeFunnel(userId, conversationId, product.salesFunnel, conversationState); 
-                    await updateConversationState(conversationId, { status: 'WAITING_GEMINI' }); 
+                    await executeFunnel(userId, conversationId, product.salesFunnel, conversationState);
+                    await updateConversationState(conversationId, { status: 'WAITING_GEMINI' });
                     console.log(`[${conversationId}] Funil concluído.`);
-                    return; 
+                    return;
                 } else {
                     console.warn(`[${conversationId}] salesFunnel INVÁLIDO ou vazio para o produto ${product?.name}.`);
                 }
-                 console.log(`[${conversationId}] Não foi possível iniciar o funil principal, continuando...`);
+                console.log(`[${conversationId}] Não foi possível iniciar o funil principal, continuando...`);
             }
-            
+
             // Lógica normal baseada no status (switch/case)
             switch (conversationState.status) {
                 case 'AWAITING_NAME':
                     const userName = userMessageText.trim().split(' ')[0];
                     // Cria um estado temporário com o nome atualizado para passar ao funil
-                    const updatedStateWithName = { ...conversationState, userName }; 
-                    
+                    const updatedStateWithName = { ...conversationState, userName };
+
                     if (conversationState.currentProductId) {
                         const product = tenantProducts.find(p => p.id === conversationState.currentProductId);
-                         if (!product) throw new Error(`Produto ${conversationState.currentProductId} não encontrado para ${tenantId}`);
-                        
+                        if (!product) throw new Error(`Produto ${conversationState.currentProductId} não encontrado para ${tenantId}`);
+
                         await updateConversationState(conversationId, { userName, status: 'IN_FUNNEL' });
                         /* //const responseText = `Ok, ${userName}! Vamos continuar falando sobre o *${product.name}*.`;
                         
                         //sendPresenceUpdate(userId, 'typing');
                         await new Promise(resolve => setTimeout(resolve, 2000));
                         await sendTextMessage(userId, responseText);
-                        await saveMessage(conversationId, 'model', { type: 'text', text: responseText }); */
-                        
+                        await saveMessage(conversationId, 'model', { type: 'text', text: responseText }); 
+                        await updateMessageStatus(conversationId, userMessageText, 'respondido');
+*/
+
                         if (product.salesFunnel && Array.isArray(product.salesFunnel) && product.salesFunnel.length > 0) {
                             // ✅ CORREÇÃO: Passa 'updatedStateWithName'
                             await executeFunnel(userId, conversationId, product.salesFunnel, updatedStateWithName);
                         } else { console.warn(`[${conversationId}] Funil não encontrado para ${product.name} após AWAITING_NAME.`); }
                         await updateConversationState(conversationId, { status: 'WAITING_GEMINI' });
-                    
+
                     } else {
                         await updateConversationState(conversationId, { userName, status: 'SELECTING_PRODUCT' });
-                        
+
                         //sendPresenceUpdate(userId, 'typing');
                         await new Promise(resolve => setTimeout(resolve, 2000));
-                        
+
                         const productRows = tenantProducts.map(p => ({
                             id: `product_${p.id}`, title: p.name, description: p.description?.substring(0, 72) || ''
                         }));
@@ -277,14 +294,16 @@ export async function processMessage(
                     if (matchedProductByKeyword) {
                         await updateConversationState(conversationId, { currentProductId: matchedProductByKeyword.id, status: 'IN_FUNNEL' });
                         const responseText = `Ótima escolha! *${matchedProductByKeyword.name}*. Vou te passar as infos.`;
-                        
+
                         //sendPresenceUpdate(userId, 'typing');
                         await new Promise(resolve => setTimeout(resolve, 2000));
                         await sendTextMessage(userId, responseText);
                         await saveMessage(conversationId, 'model', { type: 'text', text: responseText });
-                        
+                        await updateMessageStatus(conversationId, userMessageText, 'respondido');
+
+
                         if (matchedProductByKeyword.salesFunnel && Array.isArray(matchedProductByKeyword.salesFunnel) && matchedProductByKeyword.salesFunnel.length > 0) {
-                             // ✅ CORREÇÃO: Passa 'conversationState'
+                            // ✅ CORREÇÃO: Passa 'conversationState'
                             await executeFunnel(userId, conversationId, matchedProductByKeyword.salesFunnel, conversationState);
                         } else { console.warn(`[${conversationId}] Funil não encontrado para ${matchedProductByKeyword.name} após SELECTING_PRODUCT.`); }
                         await updateConversationState(conversationId, { status: 'WAITING_GEMINI' });
@@ -292,35 +311,37 @@ export async function processMessage(
                         const responseText = `Desculpe, não consegui identificar o produto. Pode tentar digitar o nome novamente ou escolher na lista?`;
                         await sendTextMessage(userId, responseText);
                         await saveMessage(conversationId, 'model', { type: 'text', text: responseText });
+                        await updateMessageStatus(conversationId, userMessageText, 'respondido');
+
                     }
                     break;
-                
+
                 case 'WAITING_GEMINI':
                 case 'IN_FUNNEL':
-                     console.log(`[${conversationId}] Entrou no case WAITING_GEMINI/IN_FUNNEL.`);
-                     const product = tenantProducts.find(p => p.id === conversationState.currentProductId);
-                     let actionTaken = false;
-                     
-                     if (product?.triggeredFunnels && Array.isArray(product.triggeredFunnels)) {
-                         for (const trigger of product.triggeredFunnels) {
-                             if (trigger.trigger_keywords && Array.isArray(trigger.trigger_keywords) && 
-                                 trigger.trigger_keywords.some((kw: string) => kw && userMessageText.toLowerCase().includes(kw.toLowerCase()))) {
-                                 actionTaken = true;
-                                 console.log(`[${conversationId}] Gatilho dinâmico acionado: ${trigger.trigger_keywords.join(', ')}`);
-                                 if (trigger.funnel && Array.isArray(trigger.funnel) && trigger.funnel.length > 0) {
-                                      // ✅ CORREÇÃO: Passa 'conversationState'
-                                     await executeFunnel(userId, conversationId, trigger.funnel, conversationState);
-                                 } else { console.warn(`[${conversationId}] Funil do gatilho '${trigger.trigger_keywords.join(',')}' está vazio.`); }
-                                 await updateConversationState(conversationId, { status: 'WAITING_GEMINI' });
-                                 break;
-                             }
-                         }
-                     }
+                    console.log(`[${conversationId}] Entrou no case WAITING_GEMINI/IN_FUNNEL.`);
+                    const product = tenantProducts.find(p => p.id === conversationState.currentProductId);
+                    let actionTaken = false;
 
-                     if (!actionTaken) {
+                    if (product?.triggeredFunnels && Array.isArray(product.triggeredFunnels)) {
+                        for (const trigger of product.triggeredFunnels) {
+                            if (trigger.trigger_keywords && Array.isArray(trigger.trigger_keywords) &&
+                                trigger.trigger_keywords.some((kw: string) => kw && userMessageText.toLowerCase().includes(kw.toLowerCase()))) {
+                                actionTaken = true;
+                                console.log(`[${conversationId}] Gatilho dinâmico acionado: ${trigger.trigger_keywords.join(', ')}`);
+                                if (trigger.funnel && Array.isArray(trigger.funnel) && trigger.funnel.length > 0) {
+                                    // ✅ CORREÇÃO: Passa 'conversationState'
+                                    await executeFunnel(userId, conversationId, trigger.funnel, conversationState);
+                                } else { console.warn(`[${conversationId}] Funil do gatilho '${trigger.trigger_keywords.join(',')}' está vazio.`); }
+                                await updateConversationState(conversationId, { status: 'WAITING_GEMINI' });
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!actionTaken) {
                         console.log(`[${conversationId}] Nenhum gatilho encontrado. Acionando a IA...`);
                         //sendPresenceUpdate(userId, 'typing'); // Envia "digitando" sem await
-                        
+
                         const historyForGemini = conversationState.history
                             ?.map(item => ({
                                 role: item.role,
@@ -344,21 +365,22 @@ export async function processMessage(
 
                         const botResponseText = await getGeminiResponse(
                             finalSystemPrompt,
-                            historyForGemini, 
+                            historyForGemini,
                             userMessageText
                         );
-                        
+
                         console.log(`[${conversationId}] Resposta Gemini: "${botResponseText || '(vazia)'}"`);
 
                         if (!botResponseText || botResponseText.trim() === "") {
-                             console.error(`[${conversationId}] ERRO: Gemini retornou resposta vazia.`);
-                             await sendTextMessage(userId, "Desculpe, não consegui processar. Poderia tentar de novo?");
+                            console.error(`[${conversationId}] ERRO: Gemini retornou resposta vazia.`);
+                            await sendTextMessage(userId, "Desculpe, não consegui processar. Poderia tentar de novo?");
                         } else {
-                             await sendTextMessage(userId, botResponseText);
-                             await saveMessage(conversationId, 'model', { type: 'text', text: botResponseText });
+                            await sendTextMessage(userId, botResponseText);
+                            await saveMessage(conversationId, 'model', { type: 'text', text: botResponseText });
+                            await updateMessageStatus(conversationId, userMessageText, 'respondido');
                         }
-                     }
-                     break;
+                    }
+                    break;
 
                 default:
                     console.warn(`[${conversationId}] Status desconhecido: ${conversationState.status}`);
@@ -371,11 +393,11 @@ export async function processMessage(
     } catch (error) {
         console.error(`❌ Erro CRÍTICO no fluxo principal do bot para ${conversationId}:`, error);
         if (!String(error).includes('sendTextMessage')) {
-             try {
-                 await sendTextMessage(userId, 'Desculpe, ocorreu um erro inesperado. Tente novamente.');
-             } catch (sendError) {
-                 console.error(`[${conversationId}] Falha ao enviar msg de erro para ${userId}:`, sendError);
-             }
+            try {
+                await sendTextMessage(userId, 'Desculpe, ocorreu um erro inesperado. Tente novamente.');
+            } catch (sendError) {
+                console.error(`[${conversationId}] Falha ao enviar msg de erro para ${userId}:`, sendError);
+            }
         }
     }
 }
