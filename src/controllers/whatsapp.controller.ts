@@ -84,17 +84,36 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
           console.log(`[${tenantId}] Contato identificado: ${contactName} (${from})`);
 
           //  atualiza dados básicos do contato no Firestore (nome, foto, número)
+          // ✅ Atualiza nome e foto SEM interferir na lógica de novo usuário
           try {
-            await updateConversationState(conversationId, {
-              userId: from,
-              userName: contactName,
-              profilePic: profilePic,
-              lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
-            });
-            console.log(`[${tenantId}] Dados do contato atualizados: ${contactName}`);
+            const db = admin.firestore();
+            const convRef = db.collection('conversations').doc(conversationId);
+            const convSnap = await convRef.get();
+
+            const existingData = convSnap.exists ? convSnap.data() : null;
+            const alreadyHasName = existingData?.userName;
+
+            // Só atualiza se a conversa já existia ou se o nome está vazio
+            if (existingData && !alreadyHasName) {
+              await updateConversationState(conversationId, {
+                userId: from,
+                userName: contactName,
+                profilePic: profilePic,
+                lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
+              });
+              console.log(`[${tenantId}] Nome e foto adicionados à conversa existente: ${contactName}`);
+            } else if (existingData) {
+              // Atualiza apenas a foto e o último contato
+              await updateConversationState(conversationId, {
+                profilePic: profilePic,
+                lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
+              });
+            }
+
           } catch (error) {
             console.warn(`[${tenantId}] Falha ao atualizar dados do contato:`, error);
           }
+
 
 
           if (message.type === 'text') {
