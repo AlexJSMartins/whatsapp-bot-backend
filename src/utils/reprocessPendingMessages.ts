@@ -7,7 +7,6 @@ export async function reprocessPendingMessages() {
     console.log('🔄 Iniciando verificação de mensagens pendentes...');
     const db = admin.firestore();
 
-    // 🔍 Em vez de collectionGroup(), percorre cada conversa
     const conversationsSnapshot = await db.collection('conversations').get();
     let reprocessedCount = 0;
 
@@ -15,22 +14,29 @@ export async function reprocessPendingMessages() {
         const conversationId = convDoc.id;
         const data = convDoc.data();
         const history = data.history || [];
+        const status = data.status || 'idle'; // <-- importante
 
         // Exemplo de conversationId: "tenant_teste_5517991093927"
         const parts = conversationId.split('_');
 
-        // Procura o índice do número do usuário (começa com 55 no Brasil)
         const userIndex = parts.findIndex(p => p.startsWith('55'));
 
         let tenantId, userId;
         if (userIndex !== -1) {
-            tenantId = parts.slice(0, userIndex).join('_'); // tenant_teste
-            userId = parts.slice(userIndex).join('_');       // 5517991093927
+            tenantId = parts.slice(0, userIndex).join('_');
+            userId = parts.slice(userIndex).join('_');
         } else {
             console.warn(`[Reprocess] ID de conversa inválido: ${conversationId}. Pulando.`);
             continue;
         }
-        // 🔹 Filtra mensagens pendentes dentro da conversa
+
+        // 🧠 Se a conversa estiver aguardando resposta do usuário, pula.
+        if (status === 'WAITING_GEMINI') {
+            console.log(`[Reprocess] ⏸️ ${conversationId} está aguardando resposta do usuário. Pulando reprocessamento.`);
+            continue;
+        }
+
+        // 🔹 Filtra mensagens pendentes
         const pendingMessages = history.filter((msg: any) =>
             msg.role === 'user' &&
             (!msg.parts?.[0]?.status || msg.parts?.[0]?.status === 'pending')
