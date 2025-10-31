@@ -31,6 +31,7 @@ export interface ConversationState {
   profilePic?: string | null;
   lastUserMessage?: string;
   lastMessageAt?: admin.firestore.Timestamp;
+  mainFunnelExecuted?: boolean;
   
   status: 'AWAITING_NAME' | 'SELECTING_PRODUCT' | 'IN_FUNNEL' | 'WAITING_GEMINI' | 'COMPLETED';
   history: HistoryMessage[];
