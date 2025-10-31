@@ -50,7 +50,7 @@ export async function executeFunnel(
     const replacePlaceholders = (text: string): string => {
         if (!text) return "";
         // ✅ CORREÇÃO: Garante que 'userName' exista, senão usa 'você'
-        const nameToUse = conversationState.userName || "você"; 
+        const nameToUse = conversationState.userName || "você";
         return text.replace(/\${userName}/g, nameToUse);
     };
 
@@ -182,34 +182,38 @@ export async function processMessage(
             console.log(`Nova conversa [${conversationId}]`);
             const matchedProduct = findProductByKeywords(userMessageText, tenantProducts);
 
-            // 1. Salva a mensagem do usuário PRIMEIRO
-            await saveMessage(conversationId, 'user', {
-                type: 'text',
-                text: userMessageText,
-                status: 'pending'
-            });
-
-            // 2. Define o estado inicial (SEM NOME, SEM AWAITING_NAME)
+            // 1. Define o estado inicial
             const newConversationData: Partial<ConversationState> = {
                 tenantId: tenantId,
                 currentProductId: matchedProduct ? matchedProduct.id : null,
                 status: matchedProduct ? 'IN_FUNNEL' : 'WAITING_GEMINI',
-                mainFunnelExecuted: false, // Flag para o novo fluxo
-                userName: null 
+                mainFunnelExecuted: false,
+                userName: null
             };
 
+            // 2. CRIA O ESTADO PRIMEIRO (com history: [])
             await createConversationState(conversationId, newConversationData);
+            console.log(`[${conversationId}] Documento de conversa criado.`);
 
-            // 3. Recarrega o estado completo para usar no switch logo abaixo
+            // 3. SALVA A MENSAGEM DO USUÁRIO *DEPOIS*
+            // A função saveMessage vai ler o doc (com history: []) e adicionar a mensagem
+            await saveMessage(conversationId, 'user', {
+                type: 'text',
+                text: userMessageText,
+                // O status 'sent' (do seu firebase.service.ts) garante a visibilidade
+            });
+            console.log(`[${conversationId}] Primeira mensagem do usuário salva.`);
+
+            // 4. Recarrega o estado completo para usar no switch logo abaixo
             conversationState = (await getConversationState(conversationId))!;
 
         } else {
-            // LÓGICA PARA CONVERSA EXISTENTE
+            // LÓGICA PARA CONVERSA EXISTENTE (Já salva a mensagem corretamente)
             if (userMessageText) {
                 await saveMessage(conversationId, 'user', {
                     type: 'text',
                     text: userMessageText,
-                    status: 'pending'
+                    // O status 'sent' (do seu firebase.service.ts) garante a visibilidade
                 });
             }
         }
@@ -358,7 +362,7 @@ export async function processMessage(
                 break;
         }
 
-    // ✅ CORREÇÃO 3: Chave '}' extra removida daqui. O 'catch' agora está no escopo.
+        // ✅ CORREÇÃO 3: Chave '}' extra removida daqui. O 'catch' agora está no escopo.
     } catch (error) {
         console.error(`❌ Erro CRÍTICO no fluxo principal do bot para ${conversationId}:`, error);
         if (!String(error).includes('sendTextMessage')) {

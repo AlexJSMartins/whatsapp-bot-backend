@@ -122,7 +122,7 @@ export async function saveMessage(conversationId: string, role: 'user' | 'model'
     parts: [
       {
         ...messagePayload,
-        status: messagePayload.status || (role === 'user' ? 'pending' : 'sent'),
+        status: messagePayload.status || 'sent',
       }
     ],
     timestamp: now
@@ -135,6 +135,19 @@ export async function saveMessage(conversationId: string, role: 'user' | 'model'
     history,
     lastContact: now
   }, { merge: true });
+// ✅ ADIÇÃO: Se for mensagem do usuário, também atualiza o 'lastUserMessage' para o preview
+  if (role === 'user' && messagePayload.type === 'text') {
+    await conversationRef.update({
+      lastUserMessage: messagePayload.text,
+      lastMessageAt: now // Garante a ordenação no painel
+    });
+  } else if (role === 'user') {
+    // Se for mídia
+    await conversationRef.update({
+      lastUserMessage: `[${messagePayload.type}]`,
+      lastMessageAt: now
+    });
+  }
 }
 
 
