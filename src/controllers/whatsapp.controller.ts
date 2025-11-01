@@ -74,6 +74,7 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
           let userMessageText = '';
           let triggerFunnelNow = false; // Flag para iniciar o funil imediatamente
 
+
           // ================================
           // 🔹 1. Tratamento de mídias
           // ================================
@@ -84,19 +85,45 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
             let aviso;
             switch (message.type) {
               case 'audio':
-                aviso = "🎧 Ainda não consigo ouvir áudios 😅. Me envie sua mensagem em texto, por favor.";
+                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+
+Poxa, vi que você me mandou um áudio! 🎧 Sabe o que acontece? Eu tô sem meu fone de ouvido bem agora e não consigo escutar... 🙈
+
+Você conseguiria me mandar sua dúvida por texto, por favor? Assim eu já leio e te respondo bem rapidinho!
+
+Fico no aguardo! 😘`;
                 break;
               case 'image':
-                aviso = "📸 Legal essa imagem! Mas preciso que me envie em texto pra eu entender melhor 😉.";
+                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+Vi que você me mandou uma imagem! 📸 Sabe o que acontece? Por algum motivo ela não tá carregando direito aqui pra mim... que coisa! 😅
+
+Você pode me descrever por texto o que é, ou me mandar sua dúvida por escrito, por favor? Assim eu já leio e te respondo bem rapidinho!
+
+Fico no aguardo! 😘`;
                 break;
               case 'video':
-                aviso = "🎥 Ainda não consigo assistir vídeos 😅. Pode me escrever o que deseja?";
+                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+Menina, vi que você mandou um vídeo! 🎥 Sabe o que acontece? Minha conexão tá um pouco lenta agora e ele não tá carregando... 😫
+
+Pra eu não demorar pra te responder, você pode me mandar sua dúvida por texto, por favor? Assim eu já leio e te ajudo!
+
+Fico no aguardo! 😘`;
                 break;
               case 'document':
-                aviso = "📄 Recebi seu arquivo! Mas pra continuar, preciso que me envie sua mensagem em texto, por favor.";
+                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+Recebi seu arquivo! 📄 Sabe o que acontece? Eu tô conversando pelo celular e não consigo abrir documentos por aqui... 😕
+
+Você consegue me mandar sua dúvida por texto, por favor? Assim eu já vejo e te respondo rapidinho!
+
+Fico no aguardo! 😘`;
                 break;
               default:
-                aviso = "📎 No momento consigo entender apenas mensagens de texto 😅. Me envie sua mensagem escrita, por favor.";
+                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+🙈 Sabe o que acontece? Acho que o que você mandou não carregou direito pra mim, não apareceu nada aqui... 😅
+
+Você pode me mandar sua dúvida por texto, por favor? Assim eu consigo te ajudar direitinho!
+
+Fico no aguardo! 😘`
             }
 
             // Marca como lida e envia resposta
@@ -107,7 +134,7 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
             await saveMessage(conversationId, 'model', { type: 'text', text: aviso });
 
             // Entra no fluxo genérico
-            
+            // userMessageText = "fluxo generico";
             console.log(`[${tenantId}] Mídia (${message.type}) tratada - redirecionando para fluxo genérico.`);
           }
 
