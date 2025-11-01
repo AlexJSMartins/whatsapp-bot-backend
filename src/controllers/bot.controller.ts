@@ -220,8 +220,7 @@ export async function processMessage(
 
         console.log(`[${conversationId}] Status atual: ${conversationState.status}, Trigger: ${triggerFunnelNow}, ProdID: ${conversationState.currentProductId}`);
 
-        // ✅ CORREÇÃO 2: Bloco 'if (triggerFunnelNow...)' REMOVIDO
-        // Esta lógica antiga conflitava com o novo fluxo do 'switch'
+        // Lógica para determinar se o funil deve ser acionado
 
         // Lógica normal baseada no status (switch/case)
         switch (conversationState.status) {
@@ -241,12 +240,38 @@ export async function processMessage(
             case 'WAITING_GEMINI':
             case 'IN_FUNNEL':
                 console.log(`[${conversationId}] Entrou no case WAITING_GEMINI/IN_FUNNEL.`);
-                const product = tenantProducts.find(p => p.id === conversationState.currentProductId);
+
+                
+                let product = tenantProducts.find(p => p.id === conversationState.currentProductId);
                 let actionTaken = false;
+
+               
+                // Se não temos produto (ex: 'Oi' -> IA -> 'Quero o Visage'), TENTE ENCONTRAR AGORA
+                if (!product) {
+                    const matchedProduct = findProductByKeywords(userMessageText, tenantProducts);
+
+                    if (matchedProduct) {
+                        console.log(`[${conversationId}] Produto ${matchedProduct.name} encontrado na mensagem!`);
+                        product = matchedProduct; // Define o produto para esta execução
+
+                        // Atualiza o estado no banco para futuras interações
+                        await updateConversationState(conversationId, {
+                            currentProductId: matchedProduct.id,
+                            status: 'IN_FUNNEL' // Força o status para o funil
+                        });
+
+                        // Atualiza o estado local para o resto desta função
+                        conversationState.currentProductId = matchedProduct.id;
+                        conversationState.status = 'IN_FUNNEL';
+                    }
+                }
+                
+
 
                 // ===========================================================
                 // === LÓGICA PARA INICIAR O FUNIL PRINCIPAL (A "APRESENTAÇÃO") ===
                 // ===========================================================
+                // Esta lógica agora funciona, pois 'product' foi encontrado acima
                 if (
                     product &&
                     conversationState.status === 'IN_FUNNEL' &&
@@ -256,8 +281,13 @@ export async function processMessage(
 
                     if (product.salesFunnel && Array.isArray(product.salesFunnel) && product.salesFunnel.length > 0) {
 
-                        // ✅ APRESENTAÇÃO DA "BRUNA"
-                        const introText = `Oiê, tudo bem? 🥰 Sou a ${tenantConfig.botName || 'Bruna'}! 😊 consultora da ${tenantConfig.companyName || 'Saviora'}.💖 Você chamou pelo ${product.name}, né? Ótima escolha!`;
+                        // ✅ APRESENTAÇÃO DO "BOT"
+                        
+
+                        const introText = `Oiê, tudo bem? 🥰 Sou a ${tenantConfig.botName || 'Bruna'}, consultora especialista da ${tenantConfig.companyName || 'Saviora'}! 
+Nós somos uma marca focada em tratamentos de alta performance com fórmulas importadas que entregam resultados rápidos.✨
+
+Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
 
                         await sendTextMessage(userId, introText);
                         await saveMessage(conversationId, 'model', { type: 'text', text: introText });
