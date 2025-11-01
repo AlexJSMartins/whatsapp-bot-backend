@@ -74,6 +74,43 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
           let userMessageText = '';
           let triggerFunnelNow = false; // Flag para iniciar o funil imediatamente
 
+          // ================================
+          // 🔹 1. Tratamento de mídias
+          // ================================
+          const mediaTypes = ['audio', 'image', 'video', 'document', 'sticker'];
+          if (mediaTypes.includes(message.type)) {
+            console.log(`[${tenantId}] Usuário ${from} enviou uma mídia (${message.type}).`);
+
+            let aviso;
+            switch (message.type) {
+              case 'audio':
+                aviso = "🎧 Ainda não consigo ouvir áudios 😅. Me envie sua mensagem em texto, por favor.";
+                break;
+              case 'image':
+                aviso = "📸 Legal essa imagem! Mas preciso que me envie em texto pra eu entender melhor 😉.";
+                break;
+              case 'video':
+                aviso = "🎥 Ainda não consigo assistir vídeos 😅. Pode me escrever o que deseja?";
+                break;
+              case 'document':
+                aviso = "📄 Recebi seu arquivo! Mas pra continuar, preciso que me envie sua mensagem em texto, por favor.";
+                break;
+              default:
+                aviso = "📎 No momento consigo entender apenas mensagens de texto 😅. Me envie sua mensagem escrita, por favor.";
+            }
+
+            // Marca como lida e envia resposta
+            await markMessageAsRead(message.id);
+            await sendTextMessage(from, aviso);
+
+            // Salva no histórico
+            await saveMessage(conversationId, 'model', { type: 'text', text: aviso });
+
+            // Entra no fluxo genérico
+            
+            console.log(`[${tenantId}] Mídia (${message.type}) tratada - redirecionando para fluxo genérico.`);
+          }
+
           // 2. Determina o tipo de mensagem e extrai o conteúdo relevante
           // Também captura informações do contato (nome, foto de perfil etc.)
           const contact = change.value.contacts?.[0];
