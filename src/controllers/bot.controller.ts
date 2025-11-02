@@ -151,7 +151,8 @@ export async function processMessage(
     tenantId: string,
     userId: string,
     conversationId: string,
-    userMessageText: string,
+   
+    userMessage: MessagePart,
     triggerFunnelNow: boolean = false // Este trigger agora é obsoleto, mas mantemos por segurança
 ) {
     try {
@@ -169,9 +170,8 @@ export async function processMessage(
 
         if (conversationState?.botStatus === 'PAUSED') {
             console.log(`Bot está PAUSADO para a conversa ${conversationId}. Ignorando mensagem.`);
-            await saveMessage(conversationId, 'user', {
-                type: 'text',
-                text: userMessageText,
+           await saveMessage(conversationId, 'user', {
+                ...userMessage,
                 status: 'pending'
             });
             return;
@@ -180,7 +180,7 @@ export async function processMessage(
         if (!conversationState) {
             // LÓGICA PARA NOVA CONVERSA
             console.log(`Nova conversa [${conversationId}]`);
-            const matchedProduct = findProductByKeywords(userMessageText, tenantProducts);
+            const matchedProduct = findProductByKeywords(userMessage.type, tenantProducts);
 
             // 1. Define o estado inicial
             const newConversationData: Partial<ConversationState> = {
@@ -197,11 +197,7 @@ export async function processMessage(
 
             // 3. SALVA A MENSAGEM DO USUÁRIO *DEPOIS*
             // A função saveMessage vai ler o doc (com history: []) e adicionar a mensagem
-            await saveMessage(conversationId, 'user', {
-                type: 'text',
-                text: userMessageText,
-                // O status 'sent' (do seu firebase.service.ts) garante a visibilidade
-            });
+            await saveMessage(conversationId, 'user', userMessage);
             console.log(`[${conversationId}] Primeira mensagem do usuário salva.`);
 
             // 4. Recarrega o estado completo para usar no switch logo abaixo
@@ -209,14 +205,10 @@ export async function processMessage(
 
         } else {
             // LÓGICA PARA CONVERSA EXISTENTE (Já salva a mensagem corretamente)
-            if (userMessageText) {
-                await saveMessage(conversationId, 'user', {
-                    type: 'text',
-                    text: userMessageText,
-                    // O status 'sent' (do seu firebase.service.ts) garante a visibilidade
-                });
+            
+                await saveMessage(conversationId, 'user', userMessage);
+                console.log(`[${conversationId}] Mensagem do usuário salva.`);
             }
-        }
 
         console.log(`[${conversationId}] Status atual: ${conversationState.status}, Trigger: ${triggerFunnelNow}, ProdID: ${conversationState.currentProductId}`);
 
@@ -248,7 +240,7 @@ export async function processMessage(
                
                 // Se não temos produto (ex: 'Oi' -> IA -> 'Quero o Visage'), TENTE ENCONTRAR AGORA
                 if (!product) {
-                    const matchedProduct = findProductByKeywords(userMessageText, tenantProducts);
+                    const matchedProduct = findProductByKeywords(userMessage.type, tenantProducts);
 
                     if (matchedProduct) {
                         console.log(`[${conversationId}] Produto ${matchedProduct.name} encontrado na mensagem!`);
@@ -301,7 +293,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                             mainFunnelExecuted: true // Seta o flag
                         });
 
-                        await updateMessageStatus(conversationId, userMessageText, 'respondido');
+                        await updateMessageStatus(conversationId, userMessage.type, 'respondido');
                         actionTaken = true;
 
                     } else {
@@ -320,7 +312,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                 ) {
                     for (const trigger of product.triggeredFunnels) {
                         if (trigger.trigger_keywords && Array.isArray(trigger.trigger_keywords) &&
-                            trigger.trigger_keywords.some((kw: string) => kw && userMessageText.toLowerCase().includes(kw.toLowerCase()))) {
+                            trigger.trigger_keywords.some((kw: string) => kw && userMessage.type.toLowerCase().includes(kw.toLowerCase()))) {
 
                             actionTaken = true;
                             console.log(`[${conversationId}] Gatilho dinâmico acionado: ${trigger.trigger_keywords.join(', ')}`);
@@ -332,7 +324,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                             }
 
                             await updateConversationState(conversationId, { status: 'WAITING_GEMINI' });
-                            await updateMessageStatus(conversationId, userMessageText, 'respondido');
+                            await updateMessageStatus(conversationId, userMessage.type, 'respondido');
                             break;
                         }
                     }
@@ -348,7 +340,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                         ?.map(item => ({
                             role: item.role,
                             parts: item.parts
-                                ?.filter(part => part && typeof part.text === 'string')
+                                ?.filter(part => part && part.type === 'text' && typeof part.text === 'string')
                                 .map(part => ({ text: part.text })) ?? []
                         }))
                         .filter(item => item.parts && item.parts.length > 0) ?? [];
@@ -363,12 +355,12 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                         || 'Você é um assistente prestativo.';
 
                     console.log(`[${conversationId}] Enviando para Gemini - SystemPrompt:\n---\n${finalSystemPrompt}\n---`);
-                    console.log(`[${conversationId}] Enviando para Gemini - User Message:\n---\n${userMessageText}\n---`);
+                   console.log(`[${conversationId}] Enviando para Gemini - User Message Type: ${userMessage.type}`);
 
                     const botResponseText = await getGeminiResponse(
                         finalSystemPrompt,
                         historyForGemini,
-                        userMessageText
+                        userMessage
                     );
 
                     console.log(`[${conversationId}] Resposta Gemini: "${botResponseText || '(vazia)'}"`);
@@ -379,7 +371,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                     } else {
                         await sendTextMessage(userId, botResponseText);
                         await saveMessage(conversationId, 'model', { type: 'text', text: botResponseText });
-                        await updateMessageStatus(conversationId, userMessageText, 'respondido');
+                        await updateMessageStatus(conversationId, userMessage.type, 'respondido');
                     }
                 }
                 break;

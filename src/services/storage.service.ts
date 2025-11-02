@@ -50,13 +50,13 @@ export const uploadFileToHostGator = async (file: Express.Multer.File): Promise<
     console.log(`Arquivo enviado com sucesso para: ${remotePath}`);
 
     // AGENDAMENTO DA EXCLUSÃO
-    // O tempo é em milissegundos (5 minutos * 60 segundos * 1000 ms)
-    const FIVE_MINUTES = 5 * 60 * 1000;
+    // O tempo é em milissegundos (30 dias * 24 horas * 60 minutos * 60 segundos * 1000 ms)
+    const TRINTA_DIAS_EM_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
     setTimeout(() => {
       deleteFileFromHostGator(remotePath);
-    }, FIVE_MINUTES);
+    }, TRINTA_DIAS_EM_MS);
 
-    console.log(`Exclusão do arquivo ${remotePath} agendada para daqui a 5 minutos.`);
+    console.log(`Exclusão do arquivo ${remotePath} agendada para daqui a 30 dias.`);
 
     return publicUrl;
 

@@ -10,7 +10,9 @@ import admin from 'firebase-admin';
 export interface MessagePart {
   type: 'text' | 'image' | 'document' | 'audio' | 'video';
   text: string;
-  mediaUrl?: string;
+  mediaUrl?: string; // URL pública (para o painel)
+  mimeType?: string; // (Ex: 'audio/ogg')
+  rawData?: string;  // Base64 do arquivo (para enviar ao Gemini)
   raw?: any;
   timestamp?: string;
   status?: 'pending' | 'sent' | 'delivered' | 'failed';

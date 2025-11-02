@@ -13,7 +13,10 @@ import {
   sendAudioMessage,
   sendVideoMessage,
   markMessageAsRead,
+  getMediaUrl,
+  downloadMedia,
 } from '../services/whatsapp.service';
+import { MessagePart } from '../services/firebase.service';
 
 
 
@@ -72,27 +75,20 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
         if (tenantId) {
           const conversationId = `${tenantId}_${from}`;
           let userMessageText = '';
+          let userMessage: MessagePart | null = null;
           let triggerFunnelNow = false; // Flag para iniciar o funil imediatamente
 
 
           // ================================
           // 🔹 1. Tratamento de mídias
           // ================================
-          const mediaTypes = ['audio', 'image', 'video', 'document', 'sticker'];
+          const mediaTypes = ['image', 'video', 'document', 'sticker'];
           if (mediaTypes.includes(message.type)) {
             console.log(`[${tenantId}] Usuário ${from} enviou uma mídia (${message.type}).`);
 
             let aviso;
             switch (message.type) {
-              case 'audio':
-                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
 
-Poxa, vi que você me mandou um áudio! 🎧 Sabe o que acontece? Eu tô sem meu fone de ouvido bem agora e não consigo escutar... 🙈
-
-Você conseguiria me mandar sua dúvida por texto, por favor? Assim eu já leio e te respondo bem rapidinho!
-
-Fico no aguardo! 😘`;
-                break;
               case 'image':
                 aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
 Vi que você me mandou uma imagem! 📸 Sabe o que acontece? Por algum motivo ela não tá carregando direito aqui pra mim... que coisa! 😅
@@ -184,8 +180,64 @@ Fico no aguardo! 😘`
             userMessageText = message.text.body;
             console.log(`[${tenantId}] Mensagem de texto recebida de ${contactName}: "${userMessageText}"`);
 
+            userMessage = {
+              type: 'text',
+              text: userMessageText
+            };
+
+            // ================================
+            // 🔹 3. NOVO TRATAMENTO DE ÁUDIO
+            // ================================
+          } else if (message.type === 'audio') {
+            console.log(`[${tenantId}] Áudio recebido de ${contactName}. Iniciando processamento...`);
+            const mediaId = message.audio.id;
+            let publicUrl = '';
+            let mimeType = 'audio/ogg'; // Padrão do WhatsApp
+            let base64Data = '';
+
+            try {
+              // 1. Obter URL e MimeType
+              const mediaInfo = await getMediaUrl(mediaId);
+              mimeType = mediaInfo.mimeType;
+
+              // 2. Baixar o áudio
+              const audioBuffer = await downloadMedia(mediaInfo.url);
+              base64Data = audioBuffer.toString('base64'); // Para o Gemini
+
+              // 3. Fazer upload para HostGator (para o painel)
+              // Criamos um "mock" do objeto 'file' que o storage.service espera
+              const mockFile: Express.Multer.File = {
+                fieldname: 'audio',
+                originalname: `${mediaId}.ogg`,
+                encoding: '7bit',
+                mimetype: mimeType,
+                size: audioBuffer.length,
+                buffer: audioBuffer,
+                // Propriedades 'stream', 'destination', 'filename', 'path' não são necessárias
+              } as Express.Multer.File;
+
+              publicUrl = await uploadFileToHostGator(mockFile);
+              console.log(`[${tenantId}] Áudio salvo em ${publicUrl}`);
+
+            } catch (uploadError) {
+              console.error(`[${tenantId}] Falha ao processar áudio:`, uploadError);
+              // Se falhar, armazenamos o erro, mas o Gemini não receberá o áudio
+              base64Data = '';
+              publicUrl = 'falha_no_upload';
+            }
+
+            // 4. Monta o objeto MessagePart
+            userMessage = {
+              type: 'audio',
+              text: '[Áudio do usuário]', // Texto alternativo para o histórico
+              mediaUrl: publicUrl,
+              mimeType: mimeType,
+              rawData: base64Data // O Base64 para o Gemini
+            };
+
           } else if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
             userMessageText = message.interactive.list_reply.title; // Título do item clicado
+            userMessage = { type: 'text', text: userMessageText }; // Trata como texto
             const selectedProductId = message.interactive.list_reply.id; // ID que definimos (ex: "product_visage_dor")
 
             // Extrai o ID real do produto do ID do item da lista
@@ -206,19 +258,22 @@ Fico no aguardo! 😘`
           } else if (message.type === 'interactive' && message.interactive?.type === 'button_reply') {
             userMessageText = message.interactive.button_reply.title; // Texto do botão clicado
             const selectedButtonId = message.interactive.button_reply.id; // ID do botão
+            userMessage = { type: 'text', text: userMessageText }; // Trata como texto
             console.log(`[${tenantId}] Usuário ${from} clicou no botão: ${userMessageText} (ID: ${selectedButtonId})`);
             // Adicione lógica aqui se precisar tratar cliques em botões específicos
           }
           // Adicione 'else if' para outros tipos (imagem, áudio, etc.) se necessário
 
           // 3. Roteia para a lógica principal do bot se houver texto ou se for para iniciar o funil
-          if (userMessageText || triggerFunnelNow) {
+          if (userMessage || triggerFunnelNow) {
+            // Se for um funil (clique em lista), o userMessage pode ser nulo, mas o texto padrão é usado
+            const messageToSend = userMessage || { type: 'text', text: 'Opção selecionada' };
             console.log(`[${tenantId}] Roteando para processMessage (triggerFunnelNow=${triggerFunnelNow})...`);
             processMessage(
               tenantId,
               from,
               conversationId,
-              userMessageText,
+              messageToSend,
               triggerFunnelNow
             );
           } else {

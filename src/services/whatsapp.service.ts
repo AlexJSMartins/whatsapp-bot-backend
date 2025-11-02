@@ -3,6 +3,15 @@ import { config } from '../config';
 
 const GRAPH_API_URL = `https://graph.facebook.com/${config.meta.apiVersion}`;
 
+interface MediaUrlResponse {
+    url: string;
+    mime_type: string;
+    sha256: string;
+    file_size: number;
+    id: string;
+    messaging_product: string;
+}
+
 /**
  * Função genérica de baixo nível para enviar CQUALQUER payload para a API.
  */
@@ -19,7 +28,11 @@ async function sendMessagePayload(payload: any): Promise<void> {
         );
         // Log movido para as funções específicas para ser mais descritivo
     } catch (error: any) {
-        console.error(`Erro ao enviar payload do tipo "${payload.type}":`, error.response?.data?.error || error.message);
+       if (error.response) { 
+            console.error(`Erro ao enviar payload do tipo "${payload.type}":`, error.response?.data?.error || error.message);
+        } else {
+            console.error(`Erro ao enviar payload do tipo "${payload.type}":`, error.message);
+        }
         throw error; // Re-lança o erro
     }
 }
@@ -72,35 +85,35 @@ export async function sendVideoMessage(to: string, url: string, caption = '') {
  * @param sections - Um array de seções, cada uma contendo um título e um array de 'rows'.
  */
 export async function sendListMessage(
-  to: string,
-  buttonText: string,
-  bodyText: string,
-  sections: Array<{ title: string; rows: Array<{ id: string; title: string; description?: string }> }>
+    to: string,
+    buttonText: string,
+    bodyText: string,
+    sections: Array<{ title: string; rows: Array<{ id: string; title: string; description?: string }> }>
 ) {
-  const payload = {
-    messaging_product: "whatsapp",
-    to: to,
-    type: "interactive",
-    interactive: {
-      type: "list",
-      header: { // Opcional: pode adicionar um header de texto
-          type: "text",
-          text: "Nosso Catálogo ✨" // Exemplo de Título
-      },
-      body: {
-        text: bodyText,
-      },
-      footer: { // Opcional: pode adicionar um rodapé
-          text: "Selecione uma opção abaixo:"
-      },
-      action: {
-        button: buttonText,
-        sections: sections,
-      },
-    },
-  };
-  await sendMessagePayload(payload);
-  console.log(`[API] Mensagem do tipo "interactive" (lista) enviada para ${to}!`)
+    const payload = {
+        messaging_product: "whatsapp",
+        to: to,
+        type: "interactive",
+        interactive: {
+            type: "list",
+            header: { // Opcional: pode adicionar um header de texto
+                type: "text",
+                text: "Nosso Catálogo ✨" // Exemplo de Título
+            },
+            body: {
+                text: bodyText,
+            },
+            footer: { // Opcional: pode adicionar um rodapé
+                text: "Selecione uma opção abaixo:"
+            },
+            action: {
+                button: buttonText,
+                sections: sections,
+            },
+        },
+    };
+    await sendMessagePayload(payload);
+    console.log(`[API] Mensagem do tipo "interactive" (lista) enviada para ${to}!`)
 }
 
 
@@ -114,7 +127,7 @@ export async function markMessageAsRead(messageId: string): Promise<void> {
         status: "read",
         message_id: messageId,
     };
-    
+
     // Faz uma chamada 'POST' para o endpoint do NÚMERO DE TELEFONE,
     // mas com um payload diferente do de envio de mensagem.
     try {
@@ -131,6 +144,61 @@ export async function markMessageAsRead(messageId: string): Promise<void> {
         console.log(`[API] Mensagem ${messageId} marcada como lida.`);
     } catch (error: any) {
         console.warn(`[API] Falha ao marcar mensagem ${messageId} como lida:`, error.response?.data || error.message);
+    }
+}
+
+/**
+ * Busca a URL de uma mídia (imagem, áudio, etc.) a partir do seu ID.
+ * @param mediaId O ID da mídia fornecido pelo Webhook.
+ * @returns A URL temporária (válida por 5 minutos) e o mimetype.
+ */
+export async function getMediaUrl(mediaId: string): Promise<{ url: string, mimeType: string }> {
+    if (!config.meta.accessToken) {
+        throw new Error("Token de acesso da Meta não configurado.");
+    }
+    const url = `${GRAPH_API_URL}/${mediaId}`;
+    try {
+        const response = await axios.get<MediaUrlResponse>(url, {
+            headers: { 'Authorization': `Bearer ${config.meta.accessToken}` }
+        });
+
+        if (response.data.url) {
+            return { url: response.data.url, mimeType: response.data.mime_type };
+        } else {
+            throw new Error("Resposta da API da Meta não contém URL.");
+        }
+    } catch (error: any) {
+       if (error.response) {
+            console.warn(`[API] Falha ao buscar URL da mídia ${mediaId}:`, error.response?.data?.error || error.message);
+        } else {
+            console.warn(`[API] Falha ao buscar URL da mídia ${mediaId}:`, error.message);
+        }
+        throw error;
+    }
+}
+
+/**
+ * Baixa um arquivo de mídia da URL fornecida pela Meta.
+ * @param mediaUrl A URL temporária (exige autenticação).
+ * @returns O buffer do arquivo.
+ */
+export async function downloadMedia(mediaUrl: string): Promise<Buffer> {
+    if (!config.meta.accessToken) {
+        throw new Error("Token de acesso da Meta não configurado.");
+    }
+    try {
+        const response = await axios.get<ArrayBuffer>(mediaUrl, {
+            headers: { 'Authorization': `Bearer ${config.meta.accessToken}` },
+            responseType: 'arraybuffer' // Essencial para baixar o arquivo
+        });
+        return Buffer.from(response.data);
+    } catch (error: any) {
+        if (error.response) {
+            console.error(`Erro ao baixar mídia da URL ${mediaUrl}:`, error.response?.data || error.message);
+        } else {
+            console.error(`Erro ao baixar mídia da URL ${mediaUrl}:`, error.message);
+        }
+        throw new Error("Falha ao baixar mídia.");
     }
 }
 
