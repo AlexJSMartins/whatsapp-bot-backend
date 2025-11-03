@@ -176,7 +176,7 @@ Fico no aguardo! 😘`
 
           console.log(`[${tenantId}] Contato identificado: ${contactName} (${from})`);
 
-          //  atualiza dados básicos do contato no Firestore (nome, foto, número)
+          
           //  Atualiza nome e foto SEM interferir na lógica de novo usuário
           try {
             const db = admin.firestore();
@@ -237,8 +237,8 @@ Fico no aguardo! 😘`
               const audioBuffer = await downloadMedia(mediaInfo.url);
               base64Data = audioBuffer.toString('base64'); // Para o Gemini
 
-              // 3. Fazer upload para HostGator (para o painel)
-              // Criamos um "mock" do objeto 'file' que o storage.service espera
+              // 3. Fazer upload para  (para o painel)
+              // Cria um "mock" do objeto 'file' que o storage.service espera
               const mockFile: Express.Multer.File = {
                 fieldname: 'audio',
                 originalname: `${mediaId}.ogg`,
@@ -455,7 +455,7 @@ export const toggleBotStatus = async (req: Request, res: Response) => {
 };
 
 
-// ✅ ADICIONE ESTA NOVA FUNÇÃO COMPLETA
+ // Função para lidar com a atualização de tags
 export const handleTagUpdate = async (req: Request, res: Response) => {
   const { conversationId } = req.params;
   const { tag, action } = req.body; // action será 'add' ou 'remove'

@@ -227,7 +227,7 @@ export async function processMessage(
             // (Fallthrough intencional para o case WAITING_GEMINI)
 
             // ===========================================================
-            // === LÓGICA PRINCIPAL UNIFICADA (NOVO FLUXO) ===
+            // === LÓGICA PRINCIPAL 
             // ===========================================================
             case 'WAITING_GEMINI':
             case 'IN_FUNNEL':
@@ -237,8 +237,8 @@ export async function processMessage(
                 let product = tenantProducts.find(p => p.id === conversationState.currentProductId);
                 let actionTaken = false;
 
-               
-                // Se não temos produto (ex: 'Oi' -> IA -> 'Quero o Visage'), TENTE ENCONTRAR AGORA
+
+                // Se não temos produto (ex: 'Oi' -> IA -> 'Quero o Produto X'), TENTE ENCONTRAR AGORA
                 if (!product) {
                     const matchedProduct = findProductByKeywords(userMessage.type, tenantProducts);
 
@@ -263,7 +263,7 @@ export async function processMessage(
                 // ===========================================================
                 // === LÓGICA PARA INICIAR O FUNIL PRINCIPAL (A "APRESENTAÇÃO") ===
                 // ===========================================================
-                // Esta lógica agora funciona, pois 'product' foi encontrado acima
+                
                 if (
                     product &&
                     conversationState.status === 'IN_FUNNEL' &&
@@ -384,7 +384,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                 break;
         }
 
-        // ✅ CORREÇÃO 3: Chave '}' extra removida daqui. O 'catch' agora está no escopo.
+       
     } catch (error) {
         console.error(`❌ Erro CRÍTICO no fluxo principal do bot para ${conversationId}:`, error);
         if (!String(error).includes('sendTextMessage')) {

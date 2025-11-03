@@ -26,7 +26,7 @@ async function sendMessagePayload(payload: any): Promise<void> {
             payload,
             { headers: { 'Authorization': `Bearer ${config.meta.accessToken}`, 'Content-Type': 'application/json' } }
         );
-        // Log movido para as funções específicas para ser mais descritivo
+        
     } catch (error: any) {
        if (error.response) { 
             console.error(`Erro ao enviar payload do tipo "${payload.type}":`, error.response?.data?.error || error.message);

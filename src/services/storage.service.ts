@@ -30,8 +30,8 @@ async function deleteFileFromHostGator(remotePath: string) {
 }
 
 /**
- * Faz o upload de um arquivo para a HostGator, retorna a URL pública,
- * e agenda a exclusão do arquivo para 5 minutos depois.
+ * Faz o upload de um arquivo para a Hospedagem, retorna a URL pública,
+ * e agenda a exclusão do arquivo para 30 dias depois.
  */
 export const uploadFileToHostGator = async (file: Express.Multer.File): Promise<string> => {
   const client = new ftp.Client();

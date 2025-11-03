@@ -14,9 +14,9 @@ export async function reprocessPendingMessages() {
         const conversationId = convDoc.id;
         const data = convDoc.data();
         const history = data.history || [];
-        const status = data.status || 'idle'; // <-- importante
+        const status = data.status || 'idle'; 
 
-        // Exemplo de conversationId: "tenant_teste_5517991093927"
+        // Exemplo de conversationId: "tenant_teste_55179999999"
         const parts = conversationId.split('_');
 
         const userIndex = parts.findIndex(p => p.startsWith('55'));

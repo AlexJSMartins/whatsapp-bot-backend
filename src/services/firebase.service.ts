@@ -212,7 +212,7 @@ export async function removeTagFromConversation(conversationId: string, tag: str
 }
 
 
-// agora atualiza o status dentro do array "history" da collection "conversations"
+// atualiza o status dentro do array "history" da collection "conversations"
 export async function updateMessageStatus(conversationId: string, messageText: string, newStatus: string): Promise<void> {
   const ref = db.collection('conversations').doc(conversationId);
   const doc = await ref.get();
