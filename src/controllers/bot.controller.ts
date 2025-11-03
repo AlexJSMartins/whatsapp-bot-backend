@@ -49,7 +49,7 @@ export async function executeFunnel(
 
     const replacePlaceholders = (text: string): string => {
         if (!text) return "";
-        // ✅ CORREÇÃO: Garante que 'userName' exista, senão usa 'você'
+        // Garante que 'userName' exista, senão usa 'você'
         const nameToUse = conversationState.userName || "você";
         return text.replace(/\${userName}/g, nameToUse);
     };
@@ -156,7 +156,7 @@ export async function processMessage(
     triggerFunnelNow: boolean = false // Este trigger agora é obsoleto, mas mantemos por segurança
 ) {
     try {
-        // ✅ CORREÇÃO 1: Mudado de 'const' para 'let' para permitir reatribuição
+        // Mudado de 'const' para 'let' para permitir reatribuição
         let [conversationState, tenantConfigData, tenantProducts] = await Promise.all([
             getConversationState(conversationId),
             getTenantConfig(tenantId),

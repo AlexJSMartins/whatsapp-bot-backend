@@ -4,7 +4,16 @@ import axios from 'axios';
 import admin from 'firebase-admin';
 import { config } from '../config';
 import { processMessage } from './bot.controller';
-import { getTenantIdByPhoneNumberId, saveMessage, updateConversationState, addTagToConversation, removeTagFromConversation } from '../services/firebase.service';
+import { 
+  getTenantIdByPhoneNumberId, 
+  saveMessage, 
+  updateConversationState, 
+  addTagToConversation, 
+  removeTagFromConversation,
+  MessagePart,
+  isMessageProcessed,
+  markMessageAsProcessed,
+} from '../services/firebase.service';
 import { uploadFileToHostGator } from '../services/storage.service';
 import {
   sendTextMessage,
@@ -16,7 +25,7 @@ import {
   getMediaUrl,
   downloadMedia,
 } from '../services/whatsapp.service';
-import { MessagePart } from '../services/firebase.service';
+
 
 
 
@@ -63,11 +72,35 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
         const message = change.value.messages[0];
         const phoneNumberId = change.value.metadata.phone_number_id;
         const from = message.from; // ID do cliente
+        const wamid = message.id; // ID da mensagem única
 
-        if (message.id) {
-          await markMessageAsRead(message.id);
-
+        // =======================================================
+        //  LÓGICA DE IDEMPOTÊNCIA (O "PORTÃO")
+        // =======================================================
+        
+        // Se não tiver ID, é melhor não processar para evitar erros
+        if (!wamid) {
+          console.warn("Mensagem recebida sem 'wamid' (ID da mensagem). Ignorando.");
+          return res.sendStatus(200); // Responde OK para a Meta
         }
+
+        // Verifica se o ID já está no nosso banco 'processed_messages'
+        const alreadyProcessed = await isMessageProcessed(wamid);
+        
+        if (alreadyProcessed) {
+          // Se já processamos, apenas ignore e avise o WhatsApp que está tudo OK
+          console.log(`[IDEMPOTÊNCIA] Mensagem duplicada ${wamid} recebida. Ignorando.`);
+          return res.sendStatus(200);
+        }
+        
+        // =======================================================
+        //  MARCA COMO PROCESSADA IMEDIATAMENTE
+        // =======================================================
+        // Se a mensagem é nova, marca ela como processada IMEDIATAMENTE,
+        // antes de começar o trabalho pesado.
+        await markMessageAsProcessed(wamid);
+
+        
 
         // 1. Consulta o Firebase para obter o tenantId associado a este número
         const tenantId = await getTenantIdByPhoneNumberId(phoneNumberId);
@@ -144,7 +177,7 @@ Fico no aguardo! 😘`
           console.log(`[${tenantId}] Contato identificado: ${contactName} (${from})`);
 
           //  atualiza dados básicos do contato no Firestore (nome, foto, número)
-          // ✅ Atualiza nome e foto SEM interferir na lógica de novo usuário
+          //  Atualiza nome e foto SEM interferir na lógica de novo usuário
           try {
             const db = admin.firestore();
             const convRef = db.collection('conversations').doc(conversationId);

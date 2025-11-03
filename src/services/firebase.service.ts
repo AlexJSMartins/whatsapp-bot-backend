@@ -137,7 +137,7 @@ export async function saveMessage(conversationId: string, role: 'user' | 'model'
     history,
     lastContact: now
   }, { merge: true });
-// ✅ ADIÇÃO: Se for mensagem do usuário, também atualiza o 'lastUserMessage' para o preview
+// Se for mensagem do usuário, também atualiza o 'lastUserMessage' para o preview
   if (role === 'user' && messagePayload.type === 'text') {
     await conversationRef.update({
       lastUserMessage: messagePayload.text,
@@ -212,7 +212,7 @@ export async function removeTagFromConversation(conversationId: string, tag: str
 }
 
 
-// ✅ Correção: agora atualiza o status dentro do array "history" da collection "conversations"
+// agora atualiza o status dentro do array "history" da collection "conversations"
 export async function updateMessageStatus(conversationId: string, messageText: string, newStatus: string): Promise<void> {
   const ref = db.collection('conversations').doc(conversationId);
   const doc = await ref.get();
@@ -234,4 +234,36 @@ export async function updateMessageStatus(conversationId: string, messageText: s
 
   await ref.update({ history: updatedHistory });
   console.log(`✅ Status da mensagem "${messageText}" atualizado para "${newStatus}" em ${conversationId}`);
+}
+
+
+// =======================================================
+// FUNÇÕES DE IDEMPOTÊNCIA (ANTI-DUPLICAÇÃO)
+// =======================================================
+
+/**
+ * Verifica se um ID de mensagem (wamid) já foi processado.
+ * Otimizado para verificar apenas a existência do documento.
+ * @param wamid O ID da mensagem do WhatsApp (message.id).
+ * @returns true se já foi processado, false caso contrário.
+ */
+export async function isMessageProcessed(wamid: string): Promise<boolean> {
+  if (!wamid) return false; // Se não houver wamid, não foi processado
+  const docRef = db.collection('processed_messages').doc(wamid);
+  const docSnap = await docRef.get();
+  return docSnap.exists;
+}
+
+/**
+ * Marca um ID de mensagem (wamid) como processado no banco.
+ * Cria um documento com o ID da mensagem para consultas rápidas.
+ * @param wamid O ID da mensagem do WhatsApp (message.id).
+ */
+export async function markMessageAsProcessed(wamid: string): Promise<void> {
+  if (!wamid) return;
+  const docRef = db.collection('processed_messages').doc(wamid);
+  await docRef.set({
+    processedAt: admin.firestore.FieldValue.serverTimestamp()
+    // Você pode adicionar mais metadados aqui se quiser, ex: tenantId
+  });
 }
