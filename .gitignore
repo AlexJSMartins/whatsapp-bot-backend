@@ -1,30 +1,94 @@
-# Arquivos de Dependências e Cache
-node_modules
-.npm
-.vite
+# =======================================================
+# ARQUIVOS DE CREDENCIAIS E AMBIENTE
+# =======================================================
+# NUNCA comite arquivos de ambiente
+.env
+.env.*
+!.env.example
 
-# Arquivos de Build (Saída da compilação)
-dist
-.output
+# Arquivos de credenciais de serviços (Firebase, Google Cloud)
+# Adicione o nome exato do seu arquivo de credenciais.
+firebase-credentials.json
+*.json
 
-# Arquivos de Log
+# Se você tiver chaves .pem (raro, mas importante)
+*.pem
+
+# =======================================================
+# DEPENDÊNCIAS
+# =======================================================
+# A pasta node_modules é gigante e deve ser sempre ignorada.
+/node_modules
+
+# =======================================================
+# ARQUIVOS COMPILADOS (TypeScript -> JavaScript)
+# =======================================================
+# A pasta 'dist' (ou 'build') onde o JavaScript final é gerado.
+/dist
+/build
+*.js
+*.js.map
+# (Se você estiver rodando TS na raiz e gerando JS lado a lado)
+# Descomente as duas linhas abaixo se seus .ts e .js ficarem misturados
+# *.js
+# *.js.map
+# E adicione exceções para os arquivos JS de configuração
+# !.eslintrc.js
+# !babel.config.js
+# !jest.config.js
+# !prettier.config.js
+
+
+# =======================================================
+# LOGS E ARQUIVOS DE DEBUG
+# =======================================================
+# Arquivos de log
+logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-pnpm-debug.log*
+lerna-debug.log*
+package-lock.json
 
-# Arquivos do Sistema Operacional
+# Relatórios de falhas
+report.*
+*.seed
+*.json.gz
+*.stackdump
+*.tap
+
+# =======================================================
+# ARQUIVOS DE SISTEMA OPERACIONAL (macOS, Windows, Linux)
+# =======================================================
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
 
-# Arquivos de Configuração do Editor
+# =======================================================
+# ARQUIVOS DE EDITOR DE CÓDIGO (VSCode, etc)
+# =======================================================
 .vscode/
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
 
-# Arquivos de Sessão (Legado)
-.baileys_auth/
+# =======================================================
+# OUTROS
+# =======================================================
+# Arquivos de cache de teste (Jest)
+.jest-cache
 
-# Credenciais e Segredos
-.env
-.env.local
-.env.*.local
-firebase-credentials.json
+# Arquivos de cache do TypeScript
+.tsbuildinfo
+
+# Arquivos de cobertura de teste
+/coverage

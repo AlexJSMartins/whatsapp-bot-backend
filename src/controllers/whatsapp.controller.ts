@@ -106,6 +106,12 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
         const tenantId = await getTenantIdByPhoneNumberId(phoneNumberId);
 
         if (tenantId) {
+          console.log(`[${tenantId}] Nova mensagem recebida de ${from}:`, message);
+
+          // Marca a mensagem como lida (tick azul) IMEDIATAMENTE.
+          await markMessageAsRead(message.id);
+
+
           const conversationId = `${tenantId}_${from}`;
           let userMessageText = '';
           let userMessage: MessagePart | null = null;
@@ -156,7 +162,7 @@ Fico no aguardo! 😘`
             }
 
             // Marca como lida e envia resposta
-            await markMessageAsRead(message.id);
+            
             await sendTextMessage(from, aviso);
 
             // Salva no histórico
