@@ -1,7 +1,7 @@
 // src/utils/reprocessPendingMessages.ts
 import admin from 'firebase-admin';
 import { processMessage } from '../controllers/bot.controller';
-import { getTenantConfig, updateMessageStatus } from '../services/firebase.service';
+import { getTenantConfig, MessagePart } from '../services/firebase.service';
 
 export async function reprocessPendingMessages() {
     console.log('🔄 Iniciando verificação de mensagens pendentes...');
@@ -49,6 +49,10 @@ export async function reprocessPendingMessages() {
         let tenantConfig;
         try {
             tenantConfig = await getTenantConfig(tenantId);
+            if (!tenantConfig || !tenantConfig.accessToken || !tenantConfig.geminiApiKey || !tenantConfig.phoneNumberId) {
+                console.warn(`[Reprocess] Config do tenant ${tenantId} incompleta. Pulando.`);
+                continue;
+            }
         } catch (err) {
             console.error(`[Reprocess] ❌ Falha ao buscar config para ${tenantId}:`, err);
             continue;
@@ -57,7 +61,15 @@ export async function reprocessPendingMessages() {
         for (const pending of pendingMessages) {
             const text = pending.parts?.[0]?.text || '[mensagem sem texto]';
             try {
-                await processMessage(tenantId, userId, conversationId, text, false);
+                await processMessage(
+                    tenantId, 
+                    userId, 
+                    conversationId, 
+                    tenantConfig,
+                    pending.parts[0] as MessagePart,
+                    false,
+                    tenantConfig.phoneNumberId
+                );
                 pending.parts[0].status = 'reprocessed';
                 reprocessedCount++;
                 console.log(`[Reprocess] ✅ Mensagem reprocessada (${conversationId})`);
