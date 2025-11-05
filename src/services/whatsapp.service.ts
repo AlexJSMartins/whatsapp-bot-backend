@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { config } from '../config';
 
-const GRAPH_API_URL = `https://graph.facebook.com/${config.meta.apiVersion}`;
+const GRAPH_API_BASE_URL = `https://graph.facebook.com/${config.meta.apiVersion}`;
+
 
 interface MediaUrlResponse {
     url: string;
@@ -13,60 +14,62 @@ interface MediaUrlResponse {
 }
 
 /**
- * Função genérica de baixo nível para enviar CQUALQUER payload para a API.
+ * Função genérica de baixo nível para enviar QUALQUER payload para a API.
+ * Recebe o token do tenant e usa a URL /me/messages.
  */
-async function sendMessagePayload(payload: any): Promise<void> {
-    if (!config.meta.accessToken || !config.meta.phoneNumberId) {
-        console.error("Erro Crítico: Token de acesso ou ID do número de telefone não configurados.");
-        throw new Error("Credenciais da API não configuradas.");
+async function sendMessagePayload(payload: any, tenantAccessToken: string, phoneNumberId: string): Promise<void> {
+  if (!tenantAccessToken || !phoneNumberId) {
+    console.error("Erro Crítico: Tentativa de envio sem tenantAccessToken ou phoneNumberId.");
+    throw new Error("Credenciais do Tenant não configuradas.");
+  }
+  const url = `${GRAPH_API_BASE_URL}/${phoneNumberId}/messages`;
+  try {
+    await axios.post(
+      url,
+      payload,
+      { headers: { 'Authorization': `Bearer ${tenantAccessToken}`, 'Content-Type': 'application/json' } }
+    );
+    
+  } catch (error: any) {
+    if (error.response) { 
+      console.error(`[API] Erro ao enviar payload do tipo "${payload.type}":`, error.response?.data?.error || error.message);
+    } else {
+      console.error(`[API] Erro ao enviar payload do tipo "${payload.type}":`, error.message);
     }
-    try {
-        await axios.post(
-            `${GRAPH_API_URL}/${config.meta.phoneNumberId}/messages`,
-            payload,
-            { headers: { 'Authorization': `Bearer ${config.meta.accessToken}`, 'Content-Type': 'application/json' } }
-        );
-        
-    } catch (error: any) {
-       if (error.response) { 
-            console.error(`Erro ao enviar payload do tipo "${payload.type}":`, error.response?.data?.error || error.message);
-        } else {
-            console.error(`Erro ao enviar payload do tipo "${payload.type}":`, error.message);
-        }
-        throw error; // Re-lança o erro
-    }
+    throw error; // Re-lança o erro
+  }
 }
 
 // --- FUNÇÕES DE ENVIO DE MENSAGEM ---
 
-export async function sendTextMessage(to: string, text: string) {
-    const payload = { messaging_product: "whatsapp", to, type: "text", text: { body: text } };
-    await sendMessagePayload(payload);
-    console.log(`[API] Mensagem do tipo "text" enviada para ${to}!`);
+export async function sendTextMessage(to: string, text: string, tenantAccessToken: string, phoneNumberId: string) {
+  const payload = { messaging_product: "whatsapp", to, type: "text", text: { body: text } };
+  await sendMessagePayload(payload, tenantAccessToken, phoneNumberId);
+  console.log(`[API] Mensagem do tipo "text" enviada para ${to} de (${phoneNumberId})!`);
 }
 
-export async function sendImageMessage(to: string, url: string, caption = '') {
-    const payload = { messaging_product: "whatsapp", to, type: "image", image: { link: url, caption } };
-    await sendMessagePayload(payload);
-    console.log(`[API] Mensagem do tipo "image" enviada para ${to}!`);
+export async function sendImageMessage(to: string, url: string, caption = '', tenantAccessToken: string, phoneNumberId: string) {
+  const payload = { messaging_product: "whatsapp", to, type: "image", image: { link: url, caption } };
+  await sendMessagePayload(payload, tenantAccessToken, phoneNumberId);
+  console.log(`[API] Mensagem do tipo "image" enviada para ${to} de (${phoneNumberId})!`);
 }
 
-export async function sendAudioMessage(to: string, url: string) {
+export async function sendAudioMessage(to: string, url: string, tenantAccessToken: string, phoneNumberId: string) {
     const payload = { messaging_product: "whatsapp", to, type: "audio", audio: { link: url } };
-    await sendMessagePayload(payload);
-    console.log(`[API] Mensagem do tipo "audio" enviada para ${to}!`);
+    await sendMessagePayload(payload, tenantAccessToken, phoneNumberId);
+    console.log(`[API] Mensagem do tipo "audio" enviada para ${to} de (${phoneNumberId})!`);
 }
 
-export async function sendDocumentMessage(to: string, url: string, fileName = 'Documento.pdf') {
+export async function sendDocumentMessage(to: string, url: string, fileName = 'Documento.pdf', tenantAccessToken: string, phoneNumberId: string) {
     const payload = { messaging_product: "whatsapp", to, type: "document", document: { link: url, filename: fileName } };
-    await sendMessagePayload(payload);
-    console.log(`[API] Mensagem do tipo "document" enviada para ${to}!`);
+    await sendMessagePayload(payload, tenantAccessToken, phoneNumberId);
+    console.log(`[API] Mensagem do tipo "document" enviada para ${to} de (${phoneNumberId})!`);
 }
 
-export async function sendVideoMessage(to: string, url: string, caption = '') {
+export async function sendVideoMessage(to: string, url: string, caption = '', tenantAccessToken: string, phoneNumberId: string) {
     const payload = { messaging_product: "whatsapp", to, type: "video", video: { link: url, caption } };
-    await sendMessagePayload(payload);
-    console.log(`[API] Mensagem do tipo "video" enviada para ${to}!`);
+    await sendMessagePayload(payload, tenantAccessToken, phoneNumberId);
+    console.log(`[API] Mensagem do tipo "video" enviada para ${to} de (${phoneNumberId})!`);
 }
 /**
  * Envia um documento a partir de uma URL pública.
@@ -88,7 +91,9 @@ export async function sendListMessage(
     to: string,
     buttonText: string,
     bodyText: string,
-    sections: Array<{ title: string; rows: Array<{ id: string; title: string; description?: string }> }>
+    sections: Array<{ title: string; rows: Array<{ id: string; title: string; description?: string }> }>,
+    tenantAccessToken: string,
+    phoneNumberId: string,
 ) {
     const payload = {
         messaging_product: "whatsapp",
@@ -112,8 +117,8 @@ export async function sendListMessage(
             },
         },
     };
-    await sendMessagePayload(payload);
-    console.log(`[API] Mensagem do tipo "interactive" (lista) enviada para ${to}!`)
+    await sendMessagePayload(payload, tenantAccessToken, phoneNumberId);
+    console.log(`[API] Mensagem do tipo "interactive" (lista) enviada para ${to} de (${phoneNumberId})!`)
 }
 
 
@@ -121,7 +126,7 @@ export async function sendListMessage(
  * Envia uma notificação para a API da Meta para marcar uma mensagem específica como lida.
  * @param messageId - O ID da mensagem recebida (wamid).
  */
-export async function markMessageAsRead(messageId: string): Promise<void> {
+export async function markMessageAsRead(messageId: string, tenantAccessToken: string, phoneNumberId: string): Promise<void> {
     const payload = {
         messaging_product: "whatsapp",
         status: "read",
@@ -131,17 +136,9 @@ export async function markMessageAsRead(messageId: string): Promise<void> {
     // Faz uma chamada 'POST' para o endpoint do NÚMERO DE TELEFONE,
     // mas com um payload diferente do de envio de mensagem.
     try {
-        await axios.post(
-            `${GRAPH_API_URL}/${config.meta.phoneNumberId}/messages`,
-            payload,
-            {
-                headers: {
-                    'Authorization': `Bearer ${config.meta.accessToken}`,
-                    'Content-Type': 'application/json',
-                },
-            }
-        );
+        await sendMessagePayload(payload, tenantAccessToken, phoneNumberId);
         console.log(`[API] Mensagem ${messageId} marcada como lida.`);
+        
     } catch (error: any) {
         console.warn(`[API] Falha ao marcar mensagem ${messageId} como lida:`, error.response?.data || error.message);
     }
@@ -152,14 +149,14 @@ export async function markMessageAsRead(messageId: string): Promise<void> {
  * @param mediaId O ID da mídia fornecido pelo Webhook.
  * @returns A URL temporária (válida por 5 minutos) e o mimetype.
  */
-export async function getMediaUrl(mediaId: string): Promise<{ url: string, mimeType: string }> {
-    if (!config.meta.accessToken) {
+export async function getMediaUrl(mediaId: string, tenantAccessToken: string): Promise<{ url: string, mimeType: string }> {
+    if (!tenantAccessToken) {
         throw new Error("Token de acesso da Meta não configurado.");
     }
-    const url = `${GRAPH_API_URL}/${mediaId}`;
+    const url = `${GRAPH_API_BASE_URL}/${mediaId}`;
     try {
         const response = await axios.get<MediaUrlResponse>(url, {
-            headers: { 'Authorization': `Bearer ${config.meta.accessToken}` }
+            headers: { 'Authorization': `Bearer ${tenantAccessToken}` }
         });
 
         if (response.data.url) {
@@ -182,13 +179,13 @@ export async function getMediaUrl(mediaId: string): Promise<{ url: string, mimeT
  * @param mediaUrl A URL temporária (exige autenticação).
  * @returns O buffer do arquivo.
  */
-export async function downloadMedia(mediaUrl: string): Promise<Buffer> {
-    if (!config.meta.accessToken) {
+export async function downloadMedia(mediaUrl: string, tenantAccessToken: string): Promise<Buffer> {
+    if (!tenantAccessToken) {
         throw new Error("Token de acesso da Meta não configurado.");
     }
     try {
         const response = await axios.get<ArrayBuffer>(mediaUrl, {
-            headers: { 'Authorization': `Bearer ${config.meta.accessToken}` },
+            headers: { 'Authorization': `Bearer ${tenantAccessToken}` },
             responseType: 'arraybuffer' // Essencial para baixar o arquivo
         });
         return Buffer.from(response.data);

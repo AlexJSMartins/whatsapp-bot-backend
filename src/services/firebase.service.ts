@@ -34,12 +34,27 @@ export interface ConversationState {
   lastUserMessage?: string;
   lastMessageAt?: admin.firestore.Timestamp;
   mainFunnelExecuted?: boolean;
+ 
   
   status: 'AWAITING_NAME' | 'SELECTING_PRODUCT' | 'IN_FUNNEL' | 'WAITING_GEMINI' | 'COMPLETED';
   history: HistoryMessage[];
   botStatus?: 'ACTIVE' | 'PAUSED';
   lastContact: admin.firestore.Timestamp;
 }
+
+
+export interface TenantConfig {
+  id: string;
+  botName?: string;
+  companyName?: string;
+  geminiPromptTemplate?: string;
+  accessToken: string; // Token da Meta (obrigatório)
+  geminiApiKey: string; // Token do Gemini (obrigatório)
+  salesPageUrl?: string;
+  phoneNumberId: string;
+
+}
+
 
 // =======================================================
 // INICIALIZAÇÃO DO FIREBASE
@@ -188,6 +203,68 @@ export async function getTenantIdByPhoneNumberId(phoneNumberId: string): Promise
     return null;
   }
 }
+
+/** Busca as configurações completas do inquilino (tenant) usando o Phone Number ID.
+ * Primeiro obtém o tenantId da coleção 'whatsapp_numbers', depois busca as configurações na coleção 'tenants'.
+ */
+
+export async function getTenantConfigByPhoneNumberId(phoneNumberId: string): Promise<any> {
+  const numDocRef = db.collection('whatsapp_numbers').doc(phoneNumberId);
+  const numDocSnap = await numDocRef.get();
+
+  if (!numDocSnap.exists) {
+    console.warn(`Nenhum inquilino encontrado para o Phone Number ID: ${phoneNumberId}`);
+    return null;
+  }
+
+  const tenantId = numDocSnap.data()?.tenantId;
+  if (!tenantId) {
+    console.warn(`Phone Number ID ${phoneNumberId} não está associado a um tenantId.`);
+    return null;
+  }
+
+  // Agora, busca as configurações do tenant
+  const tenantDocRef = db.collection('tenants').doc(tenantId);
+  const tenantDocSnap = await tenantDocRef.get();
+
+  if (!tenantDocSnap.exists) {
+    console.warn(`Configurações do tenant não encontradas para o tenantId: ${tenantId}`);
+    return null;
+  }
+
+  const configData = tenantDocSnap.data() as Omit<TenantConfig, 'id'>;
+
+  // Retorna o objeto de configuração completo
+  return {
+    id: tenantDocSnap.id,
+    ...configData
+  };
+}
+
+
+/**
+ * ✅ NOVA FUNÇÃO ADICIONADA
+ * Busca a configuração completa do tenant usando o conversationId (ex: 'tenant_123_numero').
+ * Usado pelas funções do painel CRM.
+ */
+export const getTenantConfigByConversationId = async (conversationId: string): Promise<TenantConfig | null> => {
+  const parts = conversationId.split('_');
+  const tenantId = parts.length > 1 ? parts[0] : null;
+
+  if (!tenantId) {
+    console.warn(`[AUTH] Não foi possível extrair o tenantId de: ${conversationId}`);
+    return null;
+  }
+
+  const tenantDoc = await admin.firestore().collection('tenants').doc(tenantId).get();
+  if (!tenantDoc.exists) {
+    console.warn(`[AUTH] Tenant ${tenantId} não encontrado no banco.`);
+    return null;
+  }
+
+  // Retorna o objeto de config completo, tipado como TenantConfig
+  return tenantDoc.data() as TenantConfig; 
+};
 
 
 /**

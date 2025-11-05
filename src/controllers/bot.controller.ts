@@ -11,6 +11,7 @@ import {
     getTenantConfig,
     ConversationState,
     updateMessageStatus,
+    TenantConfig,
 } from '../services/firebase.service';
 import {
     sendTextMessage,
@@ -38,7 +39,9 @@ export async function executeFunnel(
     userId: string,
     conversationId: string,
     steps: any[],
-    conversationState: ConversationState
+    conversationState: ConversationState,
+    tenantAccessToken: string,
+    phoneNumberId: string
 ): Promise<void> {
     if (!steps || !Array.isArray(steps) || steps.length === 0) {
         console.warn(`[${conversationId}] Funil inválido ou vazio.`);
@@ -90,21 +93,21 @@ export async function executeFunnel(
             // 2️⃣ Envia a mensagem conforme o tipo
             // ===========================================================
             if (step.type === "audio" && step.audio_url) {
-                await sendAudioMessage(userId, step.audio_url);
+                await sendAudioMessage(userId, step.audio_url, tenantAccessToken, phoneNumberId);
                 const fallbackText = replacePlaceholders(step.text_fallback || `[Áudio]`);
                 messagePayload = { type: "audio", text: fallbackText, mediaUrl: step.audio_url };
             } else if (step.type === "image" && step.content) {
                 const caption = replacePlaceholders(step.caption || "");
-                await sendImageMessage(userId, step.content, caption);
+                await sendImageMessage(userId, step.content, caption, tenantAccessToken, phoneNumberId);
                 messagePayload = { type: "image", text: caption || `[Imagem]`, mediaUrl: step.content };
             } else if (step.type === "document" && step.content) {
                 const fileName = replacePlaceholders(step.fileName || "Documento.pdf");
                 const text = `[Documento: ${fileName}]`;
-                await sendDocumentMessage(userId, step.content, fileName);
+                await sendDocumentMessage(userId, step.content, fileName, tenantAccessToken, phoneNumberId);
                 messagePayload = { type: "document", text, mediaUrl: step.content };
             } else if (step.type === "video" && step.content) {
                 const caption = replacePlaceholders(step.caption || "");
-                await sendVideoMessage(userId, step.content, caption);
+                await sendVideoMessage(userId, step.content, caption, tenantAccessToken, phoneNumberId);
                 messagePayload = { type: "video", text: caption || `[Vídeo]`, mediaUrl: step.content };
             } else {
                 const content = step.text_fallback || step.content;
@@ -113,7 +116,7 @@ export async function executeFunnel(
                     continue;
                 }
                 const processedContent = replacePlaceholders(content);
-                await sendTextMessage(userId, processedContent);
+                await sendTextMessage(userId, processedContent, tenantAccessToken, phoneNumberId);
                 messagePayload = { type: "text", text: processedContent };
             }
 
@@ -151,22 +154,18 @@ export async function processMessage(
     tenantId: string,
     userId: string,
     conversationId: string,
-   
+    tenantConfig: TenantConfig,
     userMessage: MessagePart,
-    triggerFunnelNow: boolean = false // Este trigger agora é obsoleto, mas mantemos por segurança
+    triggerFunnelNow: boolean = false,
+    phoneNumberId: string
+    
 ) {
     try {
         // Mudado de 'const' para 'let' para permitir reatribuição
-        let [conversationState, tenantConfigData, tenantProducts] = await Promise.all([
+        let [conversationState, tenantProducts] = await Promise.all([
             getConversationState(conversationId),
-            getTenantConfig(tenantId),
             getProductsForTenant(tenantId)
         ]);
-
-        if (!tenantConfigData) {
-            throw new Error(`Configuração não encontrada para o inquilino: ${tenantId}`);
-        }
-        const tenantConfig = tenantConfigData;
 
         if (conversationState?.botStatus === 'PAUSED') {
             console.log(`Bot está PAUSADO para a conversa ${conversationId}. Ignorando mensagem.`);
@@ -281,12 +280,19 @@ Nós somos uma marca focada em tratamentos de alta performance com fórmulas imp
 
 Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
 
-                        await sendTextMessage(userId, introText);
+                        await sendTextMessage(userId, introText, tenantConfig.accessToken, phoneNumberId);
                         await saveMessage(conversationId, 'model', { type: 'text', text: introText });
 
                         await new Promise(resolve => setTimeout(resolve, 2500)); // Simula "digitando"
 
-                        await executeFunnel(userId, conversationId, product.salesFunnel, conversationState);
+                        await executeFunnel(
+                            userId,
+                            conversationId,
+                            product.salesFunnel,
+                            conversationState,
+                            tenantConfig.accessToken,
+                            phoneNumberId
+                            );
 
                         await updateConversationState(conversationId, {
                             status: 'WAITING_GEMINI',
@@ -318,7 +324,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                             console.log(`[${conversationId}] Gatilho dinâmico acionado: ${trigger.trigger_keywords.join(', ')}`);
 
                             if (trigger.funnel && Array.isArray(trigger.funnel) && trigger.funnel.length > 0) {
-                                await executeFunnel(userId, conversationId, trigger.funnel, conversationState);
+                                await executeFunnel(userId, conversationId, trigger.funnel, conversationState, tenantConfig.accessToken, phoneNumberId);
                             } else {
                                 console.warn(`[${conversationId}] Funil do gatilho '${trigger.trigger_keywords.join(',')}' está vazio.`);
                             }
@@ -360,16 +366,17 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
                     const botResponseText = await getGeminiResponse(
                         finalSystemPrompt,
                         historyForGemini,
-                        userMessage
+                        userMessage,
+                        tenantConfig.geminiApiKey
                     );
 
                     console.log(`[${conversationId}] Resposta Gemini: "${botResponseText || '(vazia)'}"`);
 
                     if (!botResponseText || botResponseText.trim() === "") {
                         console.error(`[${conversationId}] ERRO: Gemini retornou resposta vazia.`);
-                        await sendTextMessage(userId, "Desculpe, não consegui processar. Poderia tentar de novo?");
+                        await sendTextMessage(userId, "Desculpe, não consegui processar. Poderia tentar de novo?", tenantConfig.accessToken, phoneNumberId);
                     } else {
-                        await sendTextMessage(userId, botResponseText);
+                        await sendTextMessage(userId, botResponseText, tenantConfig.accessToken, phoneNumberId);
                         await saveMessage(conversationId, 'model', { type: 'text', text: botResponseText });
                         await updateMessageStatus(conversationId, userMessage.type, 'respondido');
                     }
@@ -379,7 +386,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
             default:
                 console.warn(`[${conversationId}] Status desconhecido: ${conversationState.status}`);
                 const defaultResponse = "Não entendi, pode repetir?";
-                await sendTextMessage(userId, defaultResponse);
+                await sendTextMessage(userId, defaultResponse, tenantConfig.accessToken, phoneNumberId);
                 await saveMessage(conversationId, 'model', { type: 'text', text: defaultResponse });
                 break;
         }
@@ -389,7 +396,7 @@ Estou aqui para te ajudar a tirar todas as dúvidas sobre ${product.name} 😊`;
         console.error(`❌ Erro CRÍTICO no fluxo principal do bot para ${conversationId}:`, error);
         if (!String(error).includes('sendTextMessage')) {
             try {
-                await sendTextMessage(userId, 'Desculpe, ocorreu um erro inesperado. Tente novamente.');
+                await sendTextMessage(userId, 'Desculpe, ocorreu um erro inesperado. Tente novamente.', tenantConfig.accessToken, phoneNumberId);
             } catch (sendError) {
                 console.error(`[${conversationId}] Falha ao enviar msg de erro para ${userId}:`, sendError);
             }

@@ -4,15 +4,18 @@ import axios from 'axios';
 import admin from 'firebase-admin';
 import { config } from '../config';
 import { processMessage } from './bot.controller';
-import { 
-  getTenantIdByPhoneNumberId, 
-  saveMessage, 
-  updateConversationState, 
-  addTagToConversation, 
+import {
+  getTenantConfigByPhoneNumberId,
+  saveMessage,
+  updateConversationState,
+  addTagToConversation,
   removeTagFromConversation,
   MessagePart,
   isMessageProcessed,
   markMessageAsProcessed,
+  TenantConfig,
+  getTenantConfigByConversationId,
+
 } from '../services/firebase.service';
 import { uploadFileToHostGator } from '../services/storage.service';
 import {
@@ -51,9 +54,7 @@ export const verifyWebhook = (req: Request, res: Response) => {
   }
 };
 
-/**
- * Recebe e processa eventos de mensagens do WhatsApp.
- */
+
 /**
  * Recebe e processa eventos de mensagens do WhatsApp.
  * Atua como um roteador, identificando o "inquilino" (tenant),
@@ -77,7 +78,7 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
         // =======================================================
         //  LÓGICA DE IDEMPOTÊNCIA (O "PORTÃO")
         // =======================================================
-        
+
         // Se não tiver ID, é melhor não processar para evitar erros
         if (!wamid) {
           console.warn("Mensagem recebida sem 'wamid' (ID da mensagem). Ignorando.");
@@ -86,13 +87,13 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
 
         // Verifica se o ID já está no nosso banco 'processed_messages'
         const alreadyProcessed = await isMessageProcessed(wamid);
-        
+
         if (alreadyProcessed) {
           // Se já processamos, apenas ignore e avise o WhatsApp que está tudo OK
           console.log(`[IDEMPOTÊNCIA] Mensagem duplicada ${wamid} recebida. Ignorando.`);
           return res.sendStatus(200);
         }
-        
+
         // =======================================================
         //  MARCA COMO PROCESSADA IMEDIATAMENTE
         // =======================================================
@@ -100,272 +101,264 @@ export const handleWebhookEvent = async (req: Request, res: Response) => {
         // antes de começar o trabalho pesado.
         await markMessageAsProcessed(wamid);
 
-        
+        // =======================================================
+        // 1.  BUSCA A CONFIGURAÇÃO COMPLETA DO TENANT
+        // =======================================================
 
-        // 1. Consulta o Firebase para obter o tenantId associado a este número
-        const tenantId = await getTenantIdByPhoneNumberId(phoneNumberId);
+        // Obtém o tenantId associado ao phoneNumberId
+        const tenantConfig: TenantConfig | null = await getTenantConfigByPhoneNumberId(phoneNumberId);
 
-        if (tenantId) {
-          console.log(`[${tenantId}] Nova mensagem recebida de ${from}:`, message);
+        if (!tenantConfig) {
+          console.error(`[CRÍTICO] Tenant não encontrado ou não configurado para o Phone ID: ${phoneNumberId}.`);
+          return res.sendStatus(200); // Responde OK para a Meta
+        }
 
-          // Marca a mensagem como lida (tick azul) IMEDIATAMENTE.
-          await markMessageAsRead(message.id);
+        // Validação do Tenant e suas chaves
+        if (!tenantConfig.accessToken || !tenantConfig.geminiApiKey) {
+          console.error(`[CRÍTICO] Tenant ${tenantConfig.id} está sem 'accessToken' ou 'geminiApiKey' no banco.`);
+          return res.sendStatus(200);
+        }
+
+        const tenantId = tenantConfig.id;
+        console.log(`[${tenantId}] Nova mensagem recebida de ${from}:`, message);
+
+        //  Marca como lida passando o token específico do tenant
+        await markMessageAsRead(message.id, tenantConfig.accessToken, phoneNumberId);
+
+        const conversationId = `${tenantId}_${from}`;
+        let userMessage: MessagePart | null = null;
+        let triggerFunnelNow = false;
 
 
-          const conversationId = `${tenantId}_${from}`;
-          let userMessageText = '';
-          let userMessage: MessagePart | null = null;
-          let triggerFunnelNow = false; // Flag para iniciar o funil imediatamente
+        // ================================
+        // 🔹 1. Tratamento de mídias
+        // ================================
+        const mediaTypes = ['image', 'video', 'document', 'sticker'];
+        if (mediaTypes.includes(message.type)) {
+          console.log(`[${tenantId}] Usuário ${from} enviou uma mídia (${message.type}).`);
 
+          let aviso;
+          switch (message.type) {
 
-          // ================================
-          // 🔹 1. Tratamento de mídias
-          // ================================
-          const mediaTypes = ['image', 'video', 'document', 'sticker'];
-          if (mediaTypes.includes(message.type)) {
-            console.log(`[${tenantId}] Usuário ${from} enviou uma mídia (${message.type}).`);
-
-            let aviso;
-            switch (message.type) {
-
-              case 'image':
-                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+            case 'image':
+              aviso = `Oiê, tudo bem? 🥰 Sou a ${tenantConfig.botName || 'Assistente'}, consultora da ${tenantConfig.companyName || 'nossa empresa'}.💖
 Vi que você me mandou uma imagem! 📸 Sabe o que acontece? Por algum motivo ela não tá carregando direito aqui pra mim... que coisa! 😅
 
 Você pode me descrever por texto o que é, ou me mandar sua dúvida por escrito, por favor? Assim eu já leio e te respondo bem rapidinho!
 
 Fico no aguardo! 😘`;
-                break;
-              case 'video':
-                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+              break;
+            case 'video':
+              aviso = `Oiê, tudo bem? 🥰 Sou a ${tenantConfig.botName || 'Assistente'}, consultora da ${tenantConfig.companyName || 'nossa empresa'}.💖
 Menina, vi que você mandou um vídeo! 🎥 Sabe o que acontece? Minha conexão tá um pouco lenta agora e ele não tá carregando... 😫
 
 Pra eu não demorar pra te responder, você pode me mandar sua dúvida por texto, por favor? Assim eu já leio e te ajudo!
 
 Fico no aguardo! 😘`;
-                break;
-              case 'document':
-                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+              break;
+            case 'document':
+              aviso = `Oiê, tudo bem? 🥰 Sou a ${tenantConfig.botName || 'Assistente'}, consultora da ${tenantConfig.companyName || 'nossa empresa'}.💖
 Recebi seu arquivo! 📄 Sabe o que acontece? Eu tô conversando pelo celular e não consigo abrir documentos por aqui... 😕
 
 Você consegue me mandar sua dúvida por texto, por favor? Assim eu já vejo e te respondo rapidinho!
 
 Fico no aguardo! 😘`;
-                break;
-              default:
-                aviso = `Oiê, tudo bem? 🥰 Sou a ${(config as any).botName || 'Bruna'}, consultora da ${(config as any).companyName || 'Saviora'}.💖
+              break;
+            default:
+              aviso = `Oiê, tudo bem? 🥰 Sou a ${tenantConfig.botName || 'Assistente'}, consultora da ${tenantConfig.companyName || 'nossa empresa'}.💖
 🙈 Sabe o que acontece? Acho que o que você mandou não carregou direito pra mim, não apareceu nada aqui... 😅
 
 Você pode me mandar sua dúvida por texto, por favor? Assim eu consigo te ajudar direitinho!
 
 Fico no aguardo! 😘`
-            }
-
-            // Marca como lida e envia resposta
-            
-            await sendTextMessage(from, aviso);
-
-            // Salva no histórico
-            await saveMessage(conversationId, 'model', { type: 'text', text: aviso });
-
-            // Entra no fluxo genérico
-            // userMessageText = "fluxo generico";
-            console.log(`[${tenantId}] Mídia (${message.type}) tratada - redirecionando para fluxo genérico.`);
-          }
-
-          // 2. Determina o tipo de mensagem e extrai o conteúdo relevante
-          // Também captura informações do contato (nome, foto de perfil etc.)
-          const contact = change.value.contacts?.[0];
-          const profile = contact?.profile || {};
-          const contactName = profile.name || from;
-          const profilePic = contact?.profile_pic_url || null;
-
-          console.log(`[${tenantId}] Contato identificado: ${contactName} (${from})`);
-
-          
-          //  Atualiza nome e foto SEM interferir na lógica de novo usuário
-          try {
-            const db = admin.firestore();
-            const convRef = db.collection('conversations').doc(conversationId);
-            const convSnap = await convRef.get();
-
-            const existingData = convSnap.exists ? convSnap.data() : null;
-            const alreadyHasName = existingData?.userName;
-
-            // Só atualiza se a conversa já existia ou se o nome está vazio
-            if (existingData && !alreadyHasName) {
-              await updateConversationState(conversationId, {
-                userId: from,
-                userName: contactName,
-                profilePic: profilePic,
-                lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
-              });
-              console.log(`[${tenantId}] Nome e foto adicionados à conversa existente: ${contactName}`);
-            } else if (existingData) {
-              // Atualiza apenas a foto e o último contato
-              await updateConversationState(conversationId, {
-                profilePic: profilePic,
-                lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
-              });
-            }
-
-          } catch (error) {
-            console.warn(`[${tenantId}] Falha ao atualizar dados do contato:`, error);
           }
 
 
+          // Envia o aviso ao usuário
+          await sendTextMessage(from, aviso, tenantConfig.accessToken, phoneNumberId);
 
-          if (message.type === 'text') {
-            userMessageText = message.text.body;
-            console.log(`[${tenantId}] Mensagem de texto recebida de ${contactName}: "${userMessageText}"`);
+          // Salva no histórico
+          await saveMessage(conversationId, 'model', { type: 'text', text: aviso });
 
-            userMessage = {
-              type: 'text',
-              text: userMessageText
-            };
-
-            // ================================
-            // 🔹 3. NOVO TRATAMENTO DE ÁUDIO
-            // ================================
-          } else if (message.type === 'audio') {
-            console.log(`[${tenantId}] Áudio recebido de ${contactName}. Iniciando processamento...`);
-            const mediaId = message.audio.id;
-            let publicUrl = '';
-            let mimeType = 'audio/ogg'; // Padrão do WhatsApp
-            let base64Data = '';
-
-            try {
-              // 1. Obter URL e MimeType
-              const mediaInfo = await getMediaUrl(mediaId);
-              mimeType = mediaInfo.mimeType;
-
-              // 2. Baixar o áudio
-              const audioBuffer = await downloadMedia(mediaInfo.url);
-              base64Data = audioBuffer.toString('base64'); // Para o Gemini
-
-              // 3. Fazer upload para  (para o painel)
-              // Cria um "mock" do objeto 'file' que o storage.service espera
-              const mockFile: Express.Multer.File = {
-                fieldname: 'audio',
-                originalname: `${mediaId}.ogg`,
-                encoding: '7bit',
-                mimetype: mimeType,
-                size: audioBuffer.length,
-                buffer: audioBuffer,
-                // Propriedades 'stream', 'destination', 'filename', 'path' não são necessárias
-              } as Express.Multer.File;
-
-              publicUrl = await uploadFileToHostGator(mockFile);
-              console.log(`[${tenantId}] Áudio salvo em ${publicUrl}`);
-
-            } catch (uploadError) {
-              console.error(`[${tenantId}] Falha ao processar áudio:`, uploadError);
-              // Se falhar, armazenamos o erro, mas o Gemini não receberá o áudio
-              base64Data = '';
-              publicUrl = 'falha_no_upload';
-            }
-
-            // 4. Monta o objeto MessagePart
-            userMessage = {
-              type: 'audio',
-              text: '[Áudio do usuário]', // Texto alternativo para o histórico
-              mediaUrl: publicUrl,
-              mimeType: mimeType,
-              rawData: base64Data // O Base64 para o Gemini
-            };
-
-          } else if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
-            userMessageText = message.interactive.list_reply.title; // Título do item clicado
-            userMessage = { type: 'text', text: userMessageText }; // Trata como texto
-            const selectedProductId = message.interactive.list_reply.id; // ID que definimos (ex: "product_visage_dor")
-
-            // Extrai o ID real do produto do ID do item da lista
-            const productId = selectedProductId.startsWith('product_')
-              ? selectedProductId.substring(8)
-              : selectedProductId;
-
-            console.log(`[${tenantId}] Usuário ${from} selecionou produto via lista: ${userMessageText} (ID: ${productId})`);
-
-            // ATUALIZA O ESTADO IMEDIATAMENTE NO FIREBASE
-            await updateConversationState(conversationId, {
-              currentProductId: productId,
-              status: 'IN_FUNNEL', // Muda o status para indicar que o funil deve começar
-              currentStep: 0 // Reseta o step para garantir início do funil
-            });
-            triggerFunnelNow = true; // Sinaliza para processMessage iniciar o funil
-
-          } else if (message.type === 'interactive' && message.interactive?.type === 'button_reply') {
-            userMessageText = message.interactive.button_reply.title; // Texto do botão clicado
-            const selectedButtonId = message.interactive.button_reply.id; // ID do botão
-            userMessage = { type: 'text', text: userMessageText }; // Trata como texto
-            console.log(`[${tenantId}] Usuário ${from} clicou no botão: ${userMessageText} (ID: ${selectedButtonId})`);
-            // Adicione lógica aqui se precisar tratar cliques em botões específicos
-          }
-          // Adicione 'else if' para outros tipos (imagem, áudio, etc.) se necessário
-
-          // 3. Roteia para a lógica principal do bot se houver texto ou se for para iniciar o funil
-          if (userMessage || triggerFunnelNow) {
-            // Se for um funil (clique em lista), o userMessage pode ser nulo, mas o texto padrão é usado
-            const messageToSend = userMessage || { type: 'text', text: 'Opção selecionada' };
-            console.log(`[${tenantId}] Roteando para processMessage (triggerFunnelNow=${triggerFunnelNow})...`);
-            processMessage(
-              tenantId,
-              from,
-              conversationId,
-              messageToSend,
-              triggerFunnelNow
-            );
-          } else {
-            console.log(`[${tenantId}] Recebido tipo de mensagem não tratado ou sem texto: ${message.type}`);
-          }
-
-
-        } else {
-          console.error(`ERRO CRÍTICO: Mensagem recebida para um Phone Number ID (${phoneNumberId}) não registrado na coleção 'whatsapp_numbers' do Firebase.`);
-          // Considerar notificar um administrador ou tratar este caso
+          // Entra no fluxo genérico
+          // userMessageText = "fluxo generico";
+          console.log(`[${tenantId}] Mídia (${message.type}) tratada - redirecionando para fluxo genérico.`);
         }
-      } else {
-        console.log("Recebido evento não relacionado a mensagens:", change.field);
-      }
+
+        // 2. Determina o tipo de mensagem e extrai o conteúdo relevante
+        // Também captura informações do contato (nome, foto de perfil etc.)
+        const contact = change.value.contacts?.[0];
+        const profile = contact?.profile || {};
+        const contactName = profile.name || from;
+        const profilePic = contact?.profile_pic_url || null;
+
+        console.log(`[${tenantId}] Contato identificado: ${contactName} (${from})`);
+
+
+        //  Atualiza nome e foto SEM interferir na lógica de novo usuário
+        try {
+          const db = admin.firestore();
+          const convRef = db.collection('conversations').doc(conversationId);
+          const convSnap = await convRef.get();
+
+          const existingData = convSnap.exists ? convSnap.data() : null;
+          const alreadyHasName = existingData?.userName;
+
+          // Só atualiza se a conversa já existia ou se o nome está vazio
+          if (existingData && !alreadyHasName) {
+            await updateConversationState(conversationId, {
+              userId: from,
+              userName: contactName,
+              profilePic: profilePic,
+              lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
+            });
+            console.log(`[${tenantId}] Nome e foto adicionados à conversa existente: ${contactName}`);
+          } else if (existingData) {
+            // Atualiza apenas a foto e o último contato
+            await updateConversationState(conversationId, {
+              profilePic: profilePic,
+              lastMessageAt: admin.firestore.Timestamp.fromDate(new Date()),
+            });
+          }
+
+        } catch (error) {
+          console.warn(`[${tenantId}] Falha ao atualizar dados do contato:`, error);
+        }
+
+
+
+        if (message.type === 'text') {
+          userMessage = { type: 'text', text: message.text.body };
+          console.log(`[${tenantId}] Mensagem de texto recebida de ${contactName}: "${userMessage.text}"`);
+
+          // ================================
+          // 🔹TRATAMENTO DE ÁUDIO
+          // ================================
+        } else if (message.type === 'audio') {
+          console.log(`[${tenantId}] Áudio recebido de ${contactName}. Iniciando processamento...`);
+          const mediaId = message.audio.id;
+          let publicUrl = '';
+          let mimeType = 'audio/ogg'; // Padrão do WhatsApp
+          let base64Data = '';
+
+          try {
+            // 1. Obter URL e MimeType
+            const mediaInfo = await getMediaUrl(mediaId, tenantConfig.accessToken);
+            mimeType = mediaInfo.mimeType;
+
+            // 2. Baixar o áudio
+            const audioBuffer = await downloadMedia(mediaInfo.url, tenantConfig.accessToken);
+            base64Data = audioBuffer.toString('base64'); // Para o Gemini
+
+            // 3. Fazer upload para  (para o painel)
+            // Cria um "mock" do objeto 'file' que o storage.service espera
+            const mockFile: Express.Multer.File = {
+              fieldname: 'audio',
+              originalname: `${mediaId}.ogg`,
+              encoding: '7bit',
+              mimetype: mimeType,
+              size: audioBuffer.length,
+              buffer: audioBuffer,
+              // Propriedades 'stream', 'destination', 'filename', 'path' não são necessárias
+            } as Express.Multer.File;
+
+            publicUrl = await uploadFileToHostGator(mockFile);
+            console.log(`[${tenantId}] Áudio salvo em ${publicUrl}`);
+
+          } catch (uploadError) {
+            console.error(`[${tenantId}] Falha ao processar áudio:`, uploadError);
+            // Se falhar, armazenamos o erro, mas o Gemini não receberá o áudio
+            base64Data = '';
+            publicUrl = 'falha_no_upload';
+          }
+
+          // 4. Monta o objeto MessagePart
+          userMessage = {
+            type: 'audio',
+            text: '[Áudio do usuário]', // Texto alternativo para o histórico
+            mediaUrl: publicUrl,
+            mimeType: mimeType,
+            rawData: base64Data // O Base64 para o Gemini
+          };
+
+        } else if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
+          userMessage = { type: 'text', text: message.interactive.list_reply.title }; // Trata como texto
+          const selectedProductId = message.interactive.list_reply.id; // ID que definimos (ex: "product_visage_dor")
+
+          // Extrai o ID real do produto do ID do item da lista
+          const productId = selectedProductId.startsWith('product_')
+            ? selectedProductId.substring(8)
+            : selectedProductId;
+
+          console.log(`[${tenantId}] Usuário ${from} selecionou produto via lista: ${userMessage.text} (ID: ${productId})`);
+
+          // ATUALIZA O ESTADO IMEDIATAMENTE NO FIREBASE
+          await updateConversationState(conversationId, {
+            currentProductId: productId,
+            status: 'IN_FUNNEL', // Muda o status para indicar que o funil deve começar
+            currentStep: 0 // Reseta o step para garantir início do funil
+          });
+          triggerFunnelNow = true; // Sinaliza para processMessage iniciar o funil
+
+        } else if (message.type === 'interactive' && message.interactive?.type === 'button_reply') {
+          userMessage = { type: 'text', text: message.interactive.button_reply.title }; // Texto do botão clicado
+          const selectedButtonId = message.interactive.button_reply.id; // ID do botão
+          userMessage = { type: 'text', text: userMessage.text }; // Trata como texto
+          console.log(`[${tenantId}] Usuário ${from} clicou no botão: ${userMessage.text} (ID: ${selectedButtonId})`);
+          // Adicione lógica aqui se precisar tratar cliques em botões específicos
+        }
+        // =======================================================
+        // 2. Roteia para a lógica principal do bot se houver texto ou se for para iniciar o funil
+        if (userMessage || triggerFunnelNow) {
+          const messageToSend = userMessage || { type: 'text', text: 'Opção selecionada' };
+          
+          processMessage(
+            tenantId,
+            from,
+            conversationId,
+            tenantConfig, 
+            messageToSend,
+            triggerFunnelNow,
+            phoneNumberId
+          );
+        } else {
+          console.log(`[${tenantId}] Recebido tipo de mensagem não tratado ou sem texto: ${message.type}`);
+
+        }
+      } // Fim do 'if (change.field === 'messages')'
     } catch (error) {
       console.error("❌ Erro grave ao processar o webhook:", error);
     }
   }
-
-  // Responde 200 OK imediatamente para a Meta, independentemente do sucesso do processamento.
   res.sendStatus(200);
 };
+// Responde 200 OK imediatamente para a Meta, independentemente do sucesso do processamento.
+
 
 /**
  * Busca o nome e a URL da foto de perfil de um contato.
  */
 export const getContactInfo = async (req: Request, res: Response) => {
-  // Recebe o ID da conversa, ex: 'tenant_saviora_999999999999'
-  const conversationId = req.params.userId; // O nome do parâmetro na rota é userId
-
-  // Extrai o ID do usuário (WhatsApp ID) do ID da conversa
+  const conversationId = req.params.userId;
   const parts = conversationId.split('_');
-  const waId = parts.length > 1 ? parts[parts.length - 1] : conversationId; // Pega a última parte ou usa o ID inteiro se não houver '_'
-
-  console.log(`Buscando info para waId: ${waId} (extraído de ${conversationId})`);
-
-  if (!config.meta.accessToken) {
-    return res.status(500).json({ error: 'Token de acesso não configurado.' });
-  }
-
-  // Usa o waId extraído na URL da API
-  const url = `https://graph.facebook.com/${config.meta.apiVersion}/${waId}?fields=name,profile_picture_url`;
+  const waId = parts.length > 1 ? parts[parts.length - 1] : conversationId;
 
   try {
+    const tenantConfig = await getTenantConfigByConversationId(conversationId);
+    if (!tenantConfig || !tenantConfig.accessToken) {
+      return res.status(404).json({ error: 'Configuração do tenant ou token não encontrado.' });
+    }
+
+    const url = `https://graph.facebook.com/${config.meta.apiVersion}/${waId}?fields=name,profile_picture_url`;
     const response = await axios.get(url, {
-      headers: { 'Authorization': `Bearer ${config.meta.accessToken}` }
+      headers: { 'Authorization': `Bearer ${tenantConfig.accessToken}` }
     });
     res.status(200).json(response.data);
+
+
   } catch (error: any) {
-    // Log específico para erro 404 (usuário não encontrado ou sem permissão)
     if (error.response?.status === 404 || error.response?.data?.error?.code === 100) {
-      console.warn(`[getContactInfo] Informações não encontradas ou sem permissão para waId: ${waId}. (Erro Meta: ${error.response.data.error.message})`);
-      // Retorna um objeto vazio ou com dados parciais para o frontend não quebrar
+      console.warn(`[getContactInfo] Informações não encontradas para waId: ${waId}.`);
       res.status(200).json({ name: waId, id: waId }); // Retorna o próprio número como nome
     } else {
       console.error(`[getContactInfo] Erro ao buscar informações para waId ${waId}:`, error.response?.data || error.message);
@@ -382,9 +375,17 @@ export const sendMessageFromHuman = async (req: Request, res: Response) => {
   if (!to || !text) {
     return res.status(400).json({ error: 'Os campos "to" e "text" são obrigatórios.' });
   }
+  // Extrai o waId (número do cliente) do conversationId
+  const parts = to.split('_');
+  const waId = parts.length > 1 ? parts[parts.length - 1] : to;
+  
   try {
-    await sendTextMessage(to, text);
-    await saveMessage(to, 'model', { type: 'text', text });
+    const tenantConfig = await getTenantConfigByConversationId(to);
+    if (!tenantConfig || !tenantConfig.accessToken || !tenantConfig.phoneNumberId) {
+      throw new Error('Configuração do tenant não encontrada.');
+    }
+    await sendTextMessage(waId, text, tenantConfig.accessToken, tenantConfig.phoneNumberId);// Envia para o 'waId'
+    await saveMessage(to, 'model', { type: 'text', text }); // Salva no 'conversationId'
     res.status(200).json({ success: true, message: 'Mensagem enviada com sucesso.' });
   } catch (error) {
     console.error("Erro ao enviar mensagem do atendente:", error);
@@ -404,7 +405,19 @@ export const sendMediaFromHuman = async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Faltando arquivo ou destinatário.' });
   }
 
+  // Extrai o waId (número do cliente) do conversationId
+  const parts = to.split('_');
+  const waId = parts.length > 1 ? parts[parts.length - 1] : to;
+
+
   try {
+    const tenantConfig = await getTenantConfigByConversationId(to);
+    if (!tenantConfig || !tenantConfig.accessToken || !tenantConfig.phoneNumberId) {
+      throw new Error(`Configuração incompleta para a conversa ${to}`);
+    }
+
+
+
     console.log(`Iniciando upload para: ${to}, arquivo: ${file.originalname}`);
     const publicUrl = await uploadFileToHostGator(file);
 
@@ -413,16 +426,16 @@ export const sendMediaFromHuman = async (req: Request, res: Response) => {
 
     if (file.mimetype.startsWith('image/')) {
       messageType = 'image';
-      await sendImageMessage(to, publicUrl, file.originalname);
+      await sendImageMessage(waId, publicUrl, file.originalname, tenantConfig.accessToken, tenantConfig.phoneNumberId);
     } else if (file.mimetype.startsWith('audio/')) {
       messageType = 'audio';
-      await sendAudioMessage(to, publicUrl);
+      await sendAudioMessage(waId, publicUrl, tenantConfig.accessToken, tenantConfig.phoneNumberId);
     } else if (file.mimetype.startsWith('video/')) {
       messageType = 'video';
-      await sendVideoMessage(to, publicUrl, file.originalname);
+      await sendVideoMessage(waId, publicUrl, file.originalname, tenantConfig.accessToken, tenantConfig.phoneNumberId);
     } else {
       messageType = 'document';
-      await sendDocumentMessage(to, publicUrl, file.originalname);
+      await sendDocumentMessage(waId, publicUrl, file.originalname, tenantConfig.accessToken, tenantConfig.phoneNumberId);
     }
 
     // Salva a mensagem de mídia no histórico da conversa
@@ -461,7 +474,7 @@ export const toggleBotStatus = async (req: Request, res: Response) => {
 };
 
 
- // Função para lidar com a atualização de tags
+// Função para lidar com a atualização de tags
 export const handleTagUpdate = async (req: Request, res: Response) => {
   const { conversationId } = req.params;
   const { tag, action } = req.body; // action será 'add' ou 'remove'

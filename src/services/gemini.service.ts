@@ -13,16 +13,18 @@ import { MessagePart } from './firebase.service';
 export async function getGeminiResponse(
     systemPrompt: string,
     history: Content[],
-    newUserMessage: MessagePart
+    newUserMessage: MessagePart,
+    geminiApiKey: string
+
 ): Promise<string> {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-        console.error("Chave de API do Gemini não encontrada no .env");
+
+    if (!geminiApiKey) {
+        console.error("Chave de API do Gemini não fornecida para este tenant.");
         return "Desculpe, estou com um problema de configuração e não posso responder agora.";
     }
 
     try {
-        const genAI = new GoogleGenerativeAI(apiKey);
+        const genAI = new GoogleGenerativeAI(geminiApiKey);
         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
         // Inicia o chat com o prompt do sistema como a primeira instrução
         const chat = model.startChat({
