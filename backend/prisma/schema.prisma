@@ -1,0 +1,87 @@
+// Isso diz ao Prisma como se conectar. Ele vai ler a URL do arquivo .env
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------
+// NOSSOS MODELOS (TABELAS)
+// ------------------------------------
+
+// Modelo para a Empresa/Tenant. A "conta" principal.
+model Tenant {
+  id    String @id @default(uuid())
+  name  String
+  phone String? // Telefone principal da empresa
+
+  // Relacionamentos:
+  // Um Tenant tem MUITOS Usuários
+  users User[]
+  // Um Tenant tem MUITOS Contatos (de WhatsApp)
+  contacts Contact[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tenants") // Nome da tabela no banco
+}
+
+// Modelo para o Usuário (quem vai usar seu sistema/dashboard)
+model User {
+  id           String @id @default(uuid())
+  name         String
+  email        String @unique
+  passwordHash String // Vamos guardar a senha criptografada
+
+  // Relacionamento:
+  // Um Usuário pertence a UM Tenant
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  tenantId String @map("tenant_id") // Chave estrangeira
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+// Modelo para o Contato (o cliente do seu cliente, que manda msg no WhatsApp)
+model Contact {
+  id   String @id @default(uuid())
+  waId String // O ID do WhatsApp (ex: "551199998888@c.us")
+  name String? // Nome que o usuário pode salvar para o contato
+
+  // Relacionamento:
+  // Um Contato pertence a UM Tenant
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  tenantId String @map("tenant_id")
+
+  // Relacionamento:
+  // Um Contato tem MUITAS Mensagens
+  messages Message[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("contacts")
+}
+
+// Modelo para as Mensagens
+model Message {
+  id     String @id @default(uuid())
+  body   String // O corpo da mensagem
+  fromMe Boolean // true se foi o bot/usuário que enviou, false se foi o Contato
+  ack    Int? // Status da msg (1, 2, 3... lida, entregue, etc.)
+  
+  // Relacionamento:
+  // Uma Mensagem pertence a UM Contato
+  contact   Contact @relation(fields: [contactId], references: [id])
+  contactId String  @map("contact_id")
+
+  timestamp DateTime @default(now()) // Timestamp da mensagem
+
+  @@map("messages")
+}
