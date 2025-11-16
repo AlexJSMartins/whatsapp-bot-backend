@@ -249,7 +249,21 @@ export async function getTenantConfigByPhoneNumberId(phoneNumberId: string): Pro
  */
 export const getTenantConfigByConversationId = async (conversationId: string): Promise<TenantConfig | null> => {
   const parts = conversationId.split('_');
-  const tenantId = parts.length > 1 ? parts[0] : null;
+  const phoneIndex = parts.findIndex(part => part.startsWith('55'));
+  let tenantId: string | null = null;
+
+  if (phoneIndex > 0) {
+    // O tenantId é tudo ANTES do número
+    // Ex: ['tenant', 'saviora', '5511...'] -> phoneIndex é 2
+    // slice(0, 2) pega ['tenant', 'saviora']
+    // join('_') vira 'tenant_saviora'
+    tenantId = parts.slice(0, phoneIndex).join('_');
+  
+  } else if (parts.length > 0) {
+     // Fallback caso não ache o '55' (improvável, mas seguro)
+     tenantId = parts[0];
+     console.warn(`[AUTH] Não foi possível encontrar o prefixo '55' em ${conversationId}. Usando fallback: ${tenantId}`);
+  }
 
   if (!tenantId) {
     console.warn(`[AUTH] Não foi possível extrair o tenantId de: ${conversationId}`);

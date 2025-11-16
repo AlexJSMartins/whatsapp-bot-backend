@@ -5,22 +5,38 @@ import {
   IsBoolean,
   IsUUID,
   IsInt,
+  IsEnum,
 } from 'class-validator';
-
+import { MessageRole } from '@prisma/client';
 export class CreateMessageDto {
   @IsString()
   @IsNotEmpty()
   body: string;
 
-  @IsBoolean()
+  // 3. SUBSTITUA 'fromMe' por 'role'
+  @IsEnum(MessageRole) // Valida se o valor é 'USER' ou 'MODEL'
   @IsNotEmpty()
-  fromMe: boolean; // true = enviada pelo bot, false = recebida do cliente
-
-  @IsInt()
-  @IsOptional()
-  ack?: number; // 1, 2, 3... (status da msg)
+  role: MessageRole;
 
   @IsUUID()
   @IsNotEmpty()
-  contactId: string; // O ID do Contato ao qual esta msg pertence
+  contactId: string;
+
+  // 4. SUBSTITUA 'ack' por 'status' (opcional)
+  @IsString()
+  @IsOptional()
+  status?: string;
+
+  // 5. Adicione os outros campos do schema
+  @IsString()
+  @IsOptional()
+  type?: string;
+
+  @IsString()
+  @IsOptional()
+  mediaUrl?: string;
+
+  @IsString()
+  @IsOptional()
+  mimeType?: string;
 }

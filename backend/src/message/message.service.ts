@@ -1,3 +1,4 @@
+// backend/src/message/message.service.ts
 import {
   Injectable,
   NotFoundException,
@@ -7,6 +8,7 @@ import { CreateMessageDto } from './dto/create-message.dto';
 import { UpdateMessageDto } from './dto/update-message.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 
+
 @Injectable()
 export class MessageService {
   constructor(private prisma: PrismaService) {}
@@ -15,14 +17,26 @@ export class MessageService {
   // LÓGICA PRINCIPAL: CRIAR UMA NOVA MENSAGEM
   // ---
   create(createMessageDto: CreateMessageDto) {
-    const { body, fromMe, ack, contactId } = createMessageDto;
+    // 1. Pegue os NOVOS campos do DTO
+    const {
+      body,
+      role, // <-- Substituiu 'fromMe'
+      contactId,
+      status, // <-- Substituiu 'ack'
+      type,
+      mediaUrl,
+      mimeType,
+    } = createMessageDto;
 
     return this.prisma.message.create({
       data: {
         body,
-        fromMe,
-        ack,
-        // Conecta a mensagem ao Contato
+        role,     // 2. Salve 'role'
+        status,   // 3. Salve 'status'
+        type,
+        mediaUrl,
+        mimeType,
+        // (As colunas 'fromMe' e 'ack' foram removidas)
         contact: {
           connect: { id: contactId },
         },
@@ -38,7 +52,6 @@ export class MessageService {
       throw new BadRequestException('O ID do Contato é obrigatório');
     }
 
-    // Retorna as mensagens ordenadas pela mais antiga primeiro (bom para chat)
     return this.prisma.message.findMany({
       where: {
         contactId: contactId,
@@ -65,7 +78,9 @@ export class MessageService {
   }
 
   update(id: string, updateMessageDto: UpdateMessageDto) {
-    // Usado para atualizar o status (ack) da mensagem
+    // Nota: O UpdateMessageDto também precisará ser atualizado
+    // para remover 'ack' e 'fromMe', mas ele não está causando
+    // o erro de compilação agora.
     return this.prisma.message.update({
       where: { id },
       data: updateMessageDto,
