@@ -12,6 +12,7 @@ import { SendMessageDto } from './dto/send-message.dto';
 import { ToggleStatusDto } from './dto/toggle-status.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
 import { MessagePart } from 'src/utils/bot.types';
+import { EventsGateway } from 'src/events/events.gateway';
 
 @Injectable()
 export class BotActionsService {
@@ -19,6 +20,7 @@ export class BotActionsService {
     private prisma: PrismaService,
     private whatsappService: WhatsappService,
     private storageService: StorageService,
+    private eventsGateway: EventsGateway,
   ) {}
 
 async findAllContacts() {
@@ -48,15 +50,20 @@ async findAllContacts() {
       contact.tenant.phoneNumberId!,
     );
 
-    return this.prisma.message.create({
+    const newMessage = await this.prisma.message.create({
+      // ... (data da mensagem)
       data: {
-        body: text,
+        body: sendMessageDto.text,
         role: 'MODEL',
         status: 'sent',
         type: 'text',
         contactId: contactId,
       },
     });
+    // Notifica em tempo real via WebSocket
+    this.eventsGateway.emitNewMessage(contactId, newMessage);
+
+    return newMessage;
   }
 
   /**
@@ -69,12 +76,17 @@ async findAllContacts() {
     console.log(
       `Atualizando status para ${contactId}: ${toggleStatusDto.status}`,
     );
-    return this.prisma.contact.update({
+    const updatedContact = await this.prisma.contact.update({
       where: { id: contactId },
       data: {
         botStatus: toggleStatusDto.status,
       },
     });
+    
+    // Notifica em tempo real via WebSocket
+    this.eventsGateway.emitContactUpdate(updatedContact);
+
+    return updatedContact;
   }
 
   /**
@@ -125,6 +137,7 @@ async findAllContacts() {
   async sendMediaFromHuman(
     contactId: string,
     file: Express.Multer.File,
+    publicUrl: string,
   ) {
     if (!file) {
       throw new BadRequestException('Arquivo não enviado.');
@@ -135,7 +148,7 @@ async findAllContacts() {
     const tenantAccessToken = contact.tenant.metaAccessToken!;
     const phoneNumberId = contact.tenant.phoneNumberId!;
 
-    // 2. 🔽🔽🔽 **A MUDANÇA ESTÁ AQUI** 🔽🔽🔽
+    
     // Faz o upload do arquivo para o SERVIDOR DA META para obter um ID.
     console.log(
       `[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`,
@@ -146,9 +159,9 @@ async findAllContacts() {
       tenantAccessToken,
     );
     console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
-    // 🔼🔼🔼 **FIM DA MUDANÇA** 🔼🔼🔼
+    
 
-    // 3. (BÔNUS) Faz upload para o HostGator APENAS para o histórico do painel
+    // Faz upload para o HostGator APENAS para o histórico do painel
     // Isso é importante para o seu front-end exibir a mídia.
     let publicUrlForHistory: string;
     try {
@@ -208,18 +221,22 @@ async findAllContacts() {
     }
 
     // 5. Salva a mensagem de mídia no nosso banco de dados
-    return this.prisma.message.create({
+    const newMessage = await this.prisma.message.create({
+      // ... (data da mensagem de mídia)
       data: {
-        body: messageType === 'document' ? caption : '', // Salva nome ou legenda
+        body: caption, // (Certifique-se que 'caption' está definido acima)
         role: 'MODEL',
         status: 'sent',
-        type: messageType,
-        mediaUrl: publicUrlForHistory, // <-- URL do HostGator para o painel
+        type: messageType, // (Certifique-se que 'messageType' está definido acima)
+        mediaUrl: publicUrl, // (Certifique-se que 'publicUrl' está definido acima)
         mimeType: file.mimetype,
         contactId: contactId,
-        // metaMediaId: mediaId, // (Opcional) Salve o ID da Meta se quiser
       },
     });
+    // Notifica em tempo real via WebSocket
+    this.eventsGateway.emitNewMessage(contactId, newMessage);
+
+    return newMessage;
   }
 
   /**

@@ -81,7 +81,7 @@ export class BotActionsController {
     @Param('contactId') contactId: string,
     @UploadedFile() file: Express.Multer.File, // <-- Pega o arquivo
   ) {
-    return this.botActionsService.sendMediaFromHuman(contactId, file);
+    return this.botActionsService.sendMediaFromHuman(contactId, file, '');
   }
 
   /**

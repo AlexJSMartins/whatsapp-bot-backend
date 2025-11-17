@@ -12,6 +12,7 @@ import { MessageModule } from './message/message.module';
 import { WebhookModule } from './webhook/webhook.module'; 
 import { BotActionsModule } from './bot-actions/bot-actions.module';
 import { UtilsModule } from './utils/utils.module';
+import { EventsModule } from './events/events.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { UtilsModule } from './utils/utils.module';
     WebhookModule,
     BotActionsModule,
     UtilsModule,
+    EventsModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

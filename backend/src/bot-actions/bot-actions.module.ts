@@ -3,10 +3,12 @@ import { BotActionsService } from './bot-actions.service';
 import { BotActionsController } from './bot-actions.controller';
 import { PrismaModule } from 'src/prisma/prisma.module';
 import { UtilsModule } from 'src/utils/utils.module';
+import { EventsGateway } from 'src/events/events.gateway';
+
 
 @Module({
-  imports: [PrismaModule, UtilsModule],
+  imports: [PrismaModule, UtilsModule, EventsGateway],
   controllers: [BotActionsController],
-  providers: [BotActionsService],
+  providers: [BotActionsService, ],
 })
 export class BotActionsModule {}

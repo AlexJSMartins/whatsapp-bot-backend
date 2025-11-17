@@ -7,6 +7,7 @@ import { WhatsappService } from 'src/utils/whatsapp/whatsapp.service';
 import { MessagePart } from 'src/utils/bot.types';
 import { Contact, Product, Tenant, Message } from '@prisma/client';
 import { Content } from '@google/generative-ai';
+import { EventsGateway } from 'src/events/events.gateway';
 import { Express } from 'express'; // Para o mock do Multer
 
 // =======================================================
@@ -22,6 +23,7 @@ export class WebhookService {
     private geminiService: GeminiService,
     private storageService: StorageService,
     private whatsappService: WhatsappService,
+    private eventsGateway: EventsGateway,
   ) {}
 
   // =================================================================
@@ -697,6 +699,9 @@ export class WebhookService {
           
         },
       });
+
+      // Após salvar, avise o front-end imediatamente
+      this.eventsGateway.emitNewMessage(contactId, newMessage);
 
       // Atualiza o 'lastUserMessage' no Contato para preview
       if (role === 'USER') {
