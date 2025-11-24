@@ -14,7 +14,7 @@ import { Express } from 'express'; // Para o mock do Multer
 // TIPOS E INTERFACES (Migrados do seu código antigo)
 // =======================================================
 type TenantConfig = Tenant;
-type ConversationState = Contact & { messages?: Message[] }; // O Contato é o novo estado
+type ConversationState = Contact & { messages?: Message[] };
 
 @Injectable()
 export class WebhookService {
@@ -28,263 +28,211 @@ export class WebhookService {
 
   // =================================================================
   // MÉTODO PÚBLICO: processWebhookEvent
-  // (Substitui o seu antigo 'handleWebhookEvent' no whatsapp.controller)
-  // Este é o "Roteador" que o WebhookController chama.
   // =================================================================
   async processWebhookEvent(body: any) {
-    if (body.object !== 'whatsapp_business_account' || !body.entry) {
-      return; // Não é um evento que queremos
-    }
+    if (body.object !== 'whatsapp_business_account' || !body.entry) return;
 
     try {
       const change = body.entry[0].changes[0];
-      if (change.field !== 'messages' || !change.value.messages) {
-        return; // Não é uma mensagem
-      }
+      if (change.field !== 'messages' || !change.value.messages) return;
 
       const message = change.value.messages[0];
-
-      // O 'phone_number_id' do body pode vir como número. Force-o a ser string.
       const phoneNumberFromMeta = change.value.metadata.phone_number_id;
-      if (!phoneNumberFromMeta) {
-        console.warn('Webhook recebido sem phone_number_id na metadata.');
-        return;
-      }
+      if (!phoneNumberFromMeta) return;
       const phoneNumberId = String(phoneNumberFromMeta);
 
+      const from = message.from; 
+      const wamid = message.id;
 
+      // --- 1. IDEMPOTÊNCIA ---
+      if (!wamid) return;
+      const alreadyProcessed = await this.prisma.processedMessage.findUnique({ where: { wamid } });
+      if (alreadyProcessed) return;
+      await this.prisma.processedMessage.create({ data: { wamid } });
 
-      const from = message.from; // ID do cliente
-      const wamid = message.id; // ID da mensagem
+      // --- 2. BUSCA DO TENANT ---
+      const tenantConfig = await this.prisma.tenant.findUnique({ where: { phoneNumberId: phoneNumberId } });
 
-      // --- 1. IDEMPOTÊNCIA (Anti-duplicação) ---
-      if (!wamid) {
-        console.warn('Mensagem recebida sem wamid. Ignorando.');
-        return;
+      if (!tenantConfig || !tenantConfig.metaAccessToken || !tenantConfig.phoneNumberId) {
+        console.error(`[CRÍTICO] Tenant incompleto para Phone ID: ${phoneNumberId}.`);
+        return; 
       }
-      const alreadyProcessed = await this.prisma.processedMessage.findUnique({
-        where: { wamid },
-      });
-      if (alreadyProcessed) {
-        console.log(`[IDEMPOTÊNCIA] Mensagem duplicada ${wamid}. Ignorando.`);
-        return;
-      }
-      // Marca como processada IMEDIATAMENTE
-      await this.prisma.processedMessage.create({
-        data: { wamid },
-      });
-
-      // --- 2. BUSCA DO TENANT (Substitui getTenantConfigByPhoneNumberId) ---
-      const tenantConfig = await this.prisma.tenant.findUnique({
-        where: { phoneNumberId: phoneNumberId },
-      });
-
-      // 🔽🔽🔽 **INÍCIO DA CHECAGEM DE NULOS** 🔽🔽🔽
-      // Esta checagem é a garantia de que os '!' (asserção não nula) são seguros
-      if (
-        !tenantConfig ||
-        !tenantConfig.metaAccessToken || // <--- Checado
-        
-        !tenantConfig.phoneNumberId // <--- Checado
-      ) {
-        console.error(
-          `[CRÍTICO] Tenant não encontrado ou incompleto para Phone ID: ${phoneNumberId}.`,
-        );
-        return; // Resposta 200 já foi enviada, então só paramos
-      }
-      // 🔼🔼🔼 **FIM DA CHECAGEM DE NULOS** 🔼🔼🔼
 
       const tenantId = tenantConfig.id;
-      console.log(`[${tenantId}] Nova mensagem recebida de ${from}`);
-
       // Marca como lida
-      await this.whatsappService.markMessageAsRead(
-        wamid,
-        tenantConfig.metaAccessToken, // Sabemos que não é nulo
-        phoneNumberId,
-      );
+      await this.whatsappService.markMessageAsRead(wamid, tenantConfig.metaAccessToken, phoneNumberId);
 
-      // --- 3. ENCONTRA OU CRIA O CONTATO (UPSERT) ---
+      // --- 3. ENCONTRA OU CRIA O CONTATO ---
       const contactData = change.value.contacts?.[0];
       const contactName = contactData?.profile?.name || from;
-      const profilePic = contactData?.profile_pic_url || null;
-
+      
       const contact = await this.prisma.contact.upsert({
         where: { tenantId_waId: { tenantId, waId: from } },
         create: {
           waId: from,
           name: contactName,
-          profilePic: profilePic,
           tenantId: tenantId,
           lastMessageAt: new Date(),
-          status: 'WAITING_GEMINI', // Status inicial padrão
-          botStatus: 'ACTIVE', // Status inicial padrão
+          status: 'WAITING_GEMINI',
+          botStatus: 'ACTIVE',
         },
-        update: {
-          name: contactName,
-          profilePic: profilePic,
-          lastMessageAt: new Date(),
-        },
-        include: {
-          messages: { orderBy: { timestamp: 'asc' }, take: 20 },
-        },
+        update: { name: contactName, lastMessageAt: new Date() },
+        include: { messages: { orderBy: { timestamp: 'asc' }, take: 20 } },
       });
 
       // --- 4. VERIFICA O STATUS DO BOT ---
       if (contact.botStatus === 'PAUSED') {
-        console.log(`Bot PAUSADO para ${contact.id}. Salvando e parando.`);
-        const text =
-          message.type === 'text'
-            ? message.text.body
-            : `[${message.type} recebida]`;
-        await this.saveMessage(contact.id, 'USER', {
-          type: message.type,
-          text: text,
-          status: 'pending',
-        });
-        return; // Para a execução
+        console.log(`Bot PAUSADO para ${contact.id}. Salvando...`);
+        
+        // 👇👇👇 🔴 CORREÇÃO 1 COMEÇA AQUI (Substitua o bloco antigo de pausa por este) 👇👇👇
+        // O motivo: Mesmo pausado, precisamos baixar a mídia se for áudio/imagem para o painel mostrar.
+        const processedMsg = await this.handleIncomingMessageContent(message, tenantConfig, contact.id);
+        
+        if (processedMsg) {
+             await this.saveMessage(contact.id, 'USER', processedMsg);
+        }
+        return; 
+        // 👆👆👆 🔴 CORREÇÃO 1 TERMINA AQUI 👆👆👆
       }
 
-      // --- 5. PROCESSA O TIPO DE MENSAGEM (Sua lógica de 'handleWebhookEvent') ---
-      let userMessage: MessagePart | null = null;
+      // 👇👇👇 🔴 CORREÇÃO 2 COMEÇA AQUI (Substitua TODO O PASSO 5 antigo por este bloco) 👇👇👇
+      // --- 5. PROCESSA O CONTEÚDO (Unificado) ---
+      
+      // Chamamos a nova função que sabe baixar midias
+      const userMessage = await this.handleIncomingMessageContent(message, tenantConfig, contact.id);
       let triggerFunnelNow = false;
 
-      // Tratamento de Mídias (Sua lógica de "aviso")
-      const mediaTypes = ['image', 'video', 'document', 'sticker'];
-      if (mediaTypes.includes(message.type)) {
-        console.log(`[${tenantId}] Mídia (${message.type}) recebida.`);
-        const aviso = `Oiê, tudo bem? 🥰 Sou a ${
-          tenantConfig.botName || 'Assistente'
-        }, ... (Seu texto de aviso de mídia aqui) ... Fico no aguardo! 😘`;
-
-        await this.whatsappService.sendTextMessage(
-          from,
-          aviso,
-          tenantConfig.metaAccessToken, // Sabemos que não é nulo
-          phoneNumberId,
-        );
-        await this.saveMessage(contact.id, 'MODEL', {
-          type: 'text',
-          text: aviso,
-        });
-        // Não definimos 'userMessage', então o bot não continua
-      }
-      // Tratamento de Texto
-      else if (message.type === 'text') {
-        userMessage = { type: 'text', text: message.text.body };
-      }
-      // Tratamento de Áudio
-      else if (message.type === 'audio') {
-        console.log(`[${tenantId}] Áudio recebido. Processando...`);
-        const mediaId = message.audio.id;
-        let publicUrl = '';
-        let mimeType = 'audio/ogg';
-        let base64Data = '';
-
-        try {
-          const mediaInfo = await this.whatsappService.getMediaUrl(
-            mediaId,
-            tenantConfig.metaAccessToken, // Sabemos que não é nulo
-          );
-          mimeType = mediaInfo.mimeType;
-
-          const audioBuffer = await this.whatsappService.downloadMedia(
-            mediaInfo.url,
-            tenantConfig.metaAccessToken, // Sabemos que não é nulo
-          );
-          base64Data = audioBuffer.toString('base64'); // Para o Gemini
-
-          const mockFile: Express.Multer.File = {
-            fieldname: 'audio',
-            originalname: `${mediaId}.ogg`,
-            encoding: '7bit',
-            mimetype: mimeType,
-            size: audioBuffer.length,
-            buffer: audioBuffer,
-          } as Express.Multer.File;
-
-          publicUrl = await this.storageService.uploadFileToHostGator(mockFile);
-          console.log(`[${tenantId}] Áudio salvo em ${publicUrl}`);
-        } catch (uploadError) {
-          console.error(`[${tenantId}] Falha ao processar áudio:`, uploadError);
-          publicUrl = 'falha_no_upload';
-        }
-
-        userMessage = {
-          type: 'audio',
-          text: '[Áudio do usuário]',
-          mediaUrl: publicUrl,
-          mimeType: mimeType,
-          rawData: base64Data,
-        };
-      }
-      // Tratamento de Lista Interativa
-      else if (
-        message.type === 'interactive' &&
-        message.interactive?.type === 'list_reply'
-      ) {
-        userMessage = {
-          type: 'text',
-          text: message.interactive.list_reply.title,
-        };
-        const selectedProductId = message.interactive.list_reply.id;
-        const productId = selectedProductId.startsWith('product_')
-          ? selectedProductId.substring(8)
-          : selectedProductId;
-
-        // Atualiza o estado do Contato (substitui 'updateConversationState')
-        await this.prisma.contact.update({
-          where: { id: contact.id },
-          data: {
-            currentProductId: productId,
-            status: 'IN_FUNNEL',
-            mainFunnelExecuted: false,
-          },
-        });
-        triggerFunnelNow = true;
-      }
-      // Tratamento de Botão Interativo
-      else if (
-        message.type === 'interactive' &&
-        message.interactive?.type === 'button_reply'
-      ) {
-        userMessage = {
-          type: 'text',
-          text: message.interactive.button_reply.title,
-        };
+      if (!userMessage) {
+        console.log(`[${tenantId}] Mensagem ignorada ou tipo desconhecido.`);
+        return;
       }
 
-      // --- 6. CHAMA O "CÉREBRO" (processMessage) ---
+      // Salva no banco (AGORA COM URL CORRETA SE FOR MÍDIA)
+      const savedUserMessage = await this.saveMessage(contact.id, 'USER', userMessage);
+
+      // Verifica se é uma resposta de lista interativa (gatilho de funil)
+      if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
+          const selectedId = message.interactive.list_reply.id;
+          const productId = selectedId.replace('product_', '');
+          
+          await this.prisma.contact.update({
+            where: { id: contact.id },
+            data: { currentProductId: productId, status: 'IN_FUNNEL', mainFunnelExecuted: false },
+          });
+          triggerFunnelNow = true;
+      }
+      // 👆👆👆 🔴 CORREÇÃO 2 TERMINA AQUI 👆👆👆
+
+      // --- 6. CHAMA O "CÉREBRO" ---
+      // (Mantido igual, mas agora recebe o userMessage processado corretamente)
       if (userMessage || triggerFunnelNow) {
-        const messageToProcess =
-          userMessage || { type: 'text', text: 'Opção selecionada' };
-
-        // Salva a mensagem do usuário ANTES de processar
-        const savedUserMessage = await this.saveMessage(
-          contact.id,
-          'USER',
-          messageToProcess,
-        );
-
-        // Passa o tenantConfig (que sabemos que é válido) para o cérebro
         await this.processMessage(
           tenantConfig,
           contact,
-          messageToProcess,  // <-- O objeto ORIGINAL com rawData
-          savedUserMessage,  // <-- O objeto SALVO com o ID
+          userMessage!, 
+          savedUserMessage,
           triggerFunnelNow,
-          
         );
-      } else {
-        console.log(
-          `[${tenantId}] Tipo de mensagem não tratado: ${message.type}`,
-        );
-      }
+      } 
+
     } catch (error) {
       console.error('Erro CRÍTICO no processWebhookEvent:', error);
     }
   }
 
+  // 👇👇👇 🔴 CORREÇÃO 3: NOVA FUNÇÃO (COLE ISTO ENTRE O processWebhookEvent E O processMessage) 👇👇👇
+  // Esta é a função mágica que conserta o "mediaUrl: null"
+  private async handleIncomingMessageContent(
+    message: any, 
+    tenantConfig: TenantConfig,
+    contactId: string
+  ): Promise<MessagePart | null> {
+    
+    const msgType = message.type;
+
+    // A. Texto
+    if (msgType === 'text') {
+      return { type: 'text', text: message.text.body };
+    }
+
+    // B. Interativos (Botões/Listas)
+    if (msgType === 'interactive') {
+       if (message.interactive.type === 'list_reply') {
+         return { type: 'text', text: message.interactive.list_reply.title };
+       }
+       if (message.interactive.type === 'button_reply') {
+         return { type: 'text', text: message.interactive.button_reply.title };
+       }
+       return null;
+    }
+
+    // C. Mídias (Audio, Imagem, Video, Documento)
+    const mediaTypes = ['audio', 'image', 'video', 'document', 'sticker'];
+    
+    if (mediaTypes.includes(msgType)) {
+      console.log(`[MEDIA] Processando ${msgType}...`);
+      
+      const mediaObj = message[msgType];
+      if (!mediaObj || !mediaObj.id) return null;
+
+      const mediaId = mediaObj.id;
+      let mimeType = mediaObj.mime_type || 'application/octet-stream';
+      let publicUrl = '';
+      let base64Data = ''; 
+
+      try {
+        // 1. Pega URL da Meta
+        const mediaInfo = await this.whatsappService.getMediaUrl(
+            mediaId, 
+            tenantConfig.metaAccessToken!
+        );
+        mimeType = mediaInfo.mimeType || mimeType;
+
+        // 2. Baixa o arquivo (Buffer)
+        const fileBuffer = await this.whatsappService.downloadMedia(
+            mediaInfo.url, 
+            tenantConfig.metaAccessToken!
+        );
+
+        // 3. Prepara para upload no HostGator
+        const ext = mimeType.split('/')[1]?.split(';')[0] || 'bin';
+        const fileName = `${contactId}-${Date.now()}-received.${ext}`;
+
+        // Se for áudio, guardamos base64 (opcional para IA futura)
+        if (msgType === 'audio') {
+           base64Data = fileBuffer.toString('base64');
+        }
+
+        const mockFile: Express.Multer.File = {
+            fieldname: 'file',
+            originalname: fileName,
+            encoding: '7bit',
+            mimetype: mimeType,
+            size: fileBuffer.length,
+            buffer: fileBuffer
+        } as Express.Multer.File;
+
+        // 4. Upload FTP (O passo crucial que faltava)
+        publicUrl = await this.storageService.uploadFileToHostGator(mockFile);
+        console.log(`[MEDIA] Salvo no FTP: ${publicUrl}`);
+
+      } catch (err) {
+        console.error(`[MEDIA] Erro ao baixar/salvar:`, err);
+        // Não retorna null para não travar o fluxo, mas o link ficará vazio
+      }
+
+      return {
+        type: msgType, 
+        text: `[${msgType} recebido]`, 
+        mediaUrl: publicUrl, // <--- AQUI A CORREÇÃO FINAL
+        mimeType: mimeType,
+        rawData: base64Data || undefined
+      };
+    }
+
+    return null;
+  }
+  // 👆👆👆 🔴 CORREÇÃO 3 TERMINA AQUI 👆👆👆
   // =================================================================
   // MÉTODO PRIVADO: processMessage
   // (Substitui o seu antigo 'bot.controller.ts')
@@ -319,7 +267,7 @@ export class WebhookService {
       // Se não tem produto, tenta encontrar por keyword
       if (!product) {
         const matchedProduct = this.findProductByKeywords(
-           userMessage.text,
+          userMessage.text,
           tenantProducts,
         );
         if (matchedProduct) {
@@ -473,6 +421,7 @@ export class WebhookService {
           historyForGemini,
           geminiMessage,
           geminiApiKey, // <-- Usa a variável corrigida
+          
         );
 
         if (botResponseText && botResponseText.trim() !== '') {

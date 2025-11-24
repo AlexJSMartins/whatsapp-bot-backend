@@ -13,6 +13,7 @@ import { ToggleStatusDto } from './dto/toggle-status.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
 import { MessagePart } from 'src/utils/bot.types';
 import { EventsGateway } from 'src/events/events.gateway';
+import { Express } from 'express';
 
 @Injectable()
 export class BotActionsService {
@@ -23,19 +24,14 @@ export class BotActionsService {
     private eventsGateway: EventsGateway,
   ) {}
 
-async findAllContacts() {
-    // (No futuro, filtraremos isso por TenantId do usuário logado)
+  async findAllContacts() {
     return this.prisma.contact.findMany({
       orderBy: {
-        lastMessageAt: 'desc', // Mais recentes primeiro
+        lastMessageAt: 'desc',
       },
     });
   }
 
-
-  /**
-   * 1. Envia uma mensagem de texto manual (atendimento humano)
-   */
   async sendMessageFromHuman(
     contactId: string,
     sendMessageDto: SendMessageDto,
@@ -51,7 +47,6 @@ async findAllContacts() {
     );
 
     const newMessage = await this.prisma.message.create({
-      // ... (data da mensagem)
       data: {
         body: sendMessageDto.text,
         role: 'MODEL',
@@ -60,15 +55,12 @@ async findAllContacts() {
         contactId: contactId,
       },
     });
-    // Notifica em tempo real via WebSocket
+    
     this.eventsGateway.emitNewMessage(contactId, newMessage);
 
     return newMessage;
   }
 
-  /**
-   * 2. Pausa ou reativa o bot para um contato
-   */
   async toggleBotStatus(
     contactId: string,
     toggleStatusDto: ToggleStatusDto,
@@ -83,15 +75,11 @@ async findAllContacts() {
       },
     });
     
-    // Notifica em tempo real via WebSocket
     this.eventsGateway.emitContactUpdate(updatedContact);
 
     return updatedContact;
   }
 
-  /**
-   * 3. Adiciona ou remove uma tag de um contato
-   */
   async handleTagUpdate(contactId: string, updateTagDto: UpdateTagDto) {
     const { tag, action } = updateTagDto;
 
@@ -128,16 +116,13 @@ async findAllContacts() {
     }
   }
 
-  /**
-   * 4. (CORRIGIDO) Envia um arquivo de mídia (foto, doc, áudio) do painel
-   *
-   * Revertemos para a lógica de Envio por URL (Caminho 1),
-   * que é a mesma do seu código de produção.
-   */
+  // =================================================================
+  // CORREÇÃO AQUI NA FUNÇÃO ABAIXO
+  // =================================================================
   async sendMediaFromHuman(
     contactId: string,
     file: Express.Multer.File,
-    publicUrl: string,
+    publicUrl: string, // Esta variável vem vazia do controller às vezes
   ) {
     if (!file) {
       throw new BadRequestException('Arquivo não enviado.');
@@ -148,53 +133,42 @@ async findAllContacts() {
     const tenantAccessToken = contact.tenant.metaAccessToken!;
     const phoneNumberId = contact.tenant.phoneNumberId!;
 
-    
-    // Faz o upload do arquivo para o SERVIDOR DA META para obter um ID.
-    console.log(
-      `[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`,
-    );
+    // 2. Upload para a Meta (Para obter ID)
+    console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
       tenantAccessToken,
     );
     console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
-    
 
-    // Faz upload para o HostGator APENAS para o histórico do painel
-    // Isso é importante para o seu front-end exibir a mídia.
+    // 3. Upload para HostGator (Para o Histórico do Painel)
     let publicUrlForHistory: string;
     try {
-      publicUrlForHistory = await this.storageService.uploadFileToHostGator(
-        file,
-      );
-      console.log(
-        `[Histórico] Upload para HostGator (painel) concluído: ${publicUrlForHistory}`,
-      );
+      // Fazemos o upload aqui e guardamos o resultado na variável 'publicUrlForHistory'
+      publicUrlForHistory = await this.storageService.uploadFileToHostGator(file);
+      console.log(`[Histórico] Upload para HostGator concluído: ${publicUrlForHistory}`);
     } catch (storageError) {
-      console.error(
-        `[Histórico] Falha no upload para HostGator:`,
-        storageError,
-      );
-      publicUrlForHistory = 'falha_no_upload_hostgator';
+      console.error(`[Histórico] Falha no upload para HostGator:`, storageError);
+      publicUrlForHistory = '';
     }
 
-    // 4. Envia a mensagem para o usuário USANDO O MEDIA ID
+    // 4. Envia a mensagem para o WhatsApp via ID
     let messageType: MessagePart['type'] = 'document';
-    const caption = file.originalname; // Para docs e fallback
+    const caption = file.originalname; 
 
     if (file.mimetype.startsWith('image/')) {
       messageType = 'image';
-      await this.whatsappService.sendImageMessageById( // <-- Usando '...ById'
+      await this.whatsappService.sendImageMessageById(
         contact.waId,
         mediaId,
-        '', // Legenda (opcional)
+        '', 
         tenantAccessToken,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('audio/')) {
       messageType = 'audio';
-      await this.whatsappService.sendAudioMessageById( // <-- Usando '...ById'
+      await this.whatsappService.sendAudioMessageById(
         contact.waId,
         mediaId,
         tenantAccessToken,
@@ -202,46 +176,46 @@ async findAllContacts() {
       );
     } else if (file.mimetype.startsWith('video/')) {
       messageType = 'video';
-      await this.whatsappService.sendVideoMessageById( // <-- Usando '...ById'
+      await this.whatsappService.sendVideoMessageById(
         contact.waId,
         mediaId,
-        '', // Legenda (opcional)
+        '', 
         tenantAccessToken,
         phoneNumberId,
       );
     } else {
       messageType = 'document';
-      await this.whatsappService.sendDocumentMessageById( // <-- Usando '...ById'
+      await this.whatsappService.sendDocumentMessageById(
         contact.waId,
         mediaId,
-        caption, // Envia o nome original do arquivo como 'filename'
+        caption, 
         tenantAccessToken,
         phoneNumberId,
       );
     }
 
-    // 5. Salva a mensagem de mídia no nosso banco de dados
+    // 5. SALVA NO BANCO DE DADOS
+    // AQUI ESTAVA O ERRO: Você usava 'publicUrl' em vez de 'publicUrlForHistory'
     const newMessage = await this.prisma.message.create({
-      // ... (data da mensagem de mídia)
       data: {
-        body: caption, // (Certifique-se que 'caption' está definido acima)
+        body: caption,
         role: 'MODEL',
         status: 'sent',
-        type: messageType, // (Certifique-se que 'messageType' está definido acima)
-        mediaUrl: publicUrl, // (Certifique-se que 'publicUrl' está definido acima)
+        type: messageType,
+        
+        // CORREÇÃO: Usar a variável que recebeu o link da HostGator no passo 3
+        mediaUrl: publicUrlForHistory || publicUrl, 
+        
         mimeType: file.mimetype,
         contactId: contactId,
       },
     });
-    // Notifica em tempo real via WebSocket
+
     this.eventsGateway.emitNewMessage(contactId, newMessage);
 
     return newMessage;
   }
 
-  /**
-   * 5. (Bônus) Busca as informações de um contato para o painel
-   */
   async getContactInfo(contactId: string) {
     const contact = await this.prisma.contact.findUnique({
       where: { id: contactId },
@@ -260,22 +234,18 @@ async findAllContacts() {
     return contact;
   }
 
-  // --- FUNÇÃO AUXILIAR INTERNA ---
   private async findContactAndTenant(contactId: string) {
     const contact = await this.prisma.contact.findUnique({
       where: { id: contactId },
       include: {
-        tenant: true, // Puxa o objeto Tenant relacionado
+        tenant: true,
       },
     });
 
     if (!contact) {
       throw new NotFoundException(`Contato ${contactId} não encontrado`);
     }
-    if (
-      !contact.tenant.metaAccessToken ||
-      !contact.tenant.phoneNumberId
-    ) {
+    if (!contact.tenant.metaAccessToken || !contact.tenant.phoneNumberId) {
       throw new InternalServerErrorException(
         `Tenant ${contact.tenant.name} não está configurado para envio.`,
       );
