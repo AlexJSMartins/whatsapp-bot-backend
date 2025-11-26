@@ -13,7 +13,7 @@ export class CreateMessageDto {
   @IsNotEmpty()
   body: string;
 
-  // 3. SUBSTITUA 'fromMe' por 'role'
+  
   @IsEnum(MessageRole) // Valida se o valor é 'USER' ou 'MODEL'
   @IsNotEmpty()
   role: MessageRole;

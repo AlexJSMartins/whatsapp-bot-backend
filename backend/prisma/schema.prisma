@@ -1,87 +1,146 @@
-// Isso diz ao Prisma como se conectar. Ele vai ler a URL do arquivo .env
+// 1. Configuração do Cliente Prisma
 generator client {
   provider = "prisma-client-js"
 }
 
+// 2. Configuração do Banco de Dados
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-// ------------------------------------
-// NOSSOS MODELOS (TABELAS)
-// ------------------------------------
+// 3. ENUMs (Tipos customizados usados no código)
+enum MessageRole {
+  USER
+  MODEL
+}
 
-// Modelo para a Empresa/Tenant. A "conta" principal.
+enum BotStatus {
+  ACTIVE
+  PAUSED
+}
+
+// ===============================================
+// MODELOS PRINCIPAIS
+// ===============================================
+
+// Modelo 'Tenant' (Empresa)
 model Tenant {
   id    String @id @default(uuid())
-  name  String
-  phone String? // Telefone principal da empresa
+  name  String 
 
-  // Relacionamentos:
-  // Um Tenant tem MUITOS Usuários
-  users User[]
-  // Um Tenant tem MUITOS Contatos (de WhatsApp)
-  contacts Contact[]
+  // --- Campos de Configuração do Bot ---
+  metaAccessToken       String?  @map("meta_access_token")
+  metaVerifyToken       String?  @map("meta_verify_token")
+  geminiApiKey          String?  @map("gemini_api_key")
+  phoneNumberId         String?  @unique @map("phone_number_id")
+  botName               String?  @map("bot_name")
+  companyName           String?  @map("company_name")
+  salesPageUrl          String?  @map("sales_page_url")
+  geminiPromptTemplate  String?  @db.Text 
+  // --------------------------------------------------------
+
+  users     User[]    
+  products  Product[] 
+  contacts  Contact[] 
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
-  @@map("tenants") // Nome da tabela no banco
+  @@map("tenants")
 }
 
-// Modelo para o Usuário (quem vai usar seu sistema/dashboard)
+// Modelo 'User' (Usuário do Painel)
 model User {
   id           String @id @default(uuid())
   name         String
   email        String @unique
-  passwordHash String // Vamos guardar a senha criptografada
-
-  // Relacionamento:
-  // Um Usuário pertence a UM Tenant
+  passwordHash String
+  
   tenant   Tenant @relation(fields: [tenantId], references: [id])
-  tenantId String @map("tenant_id") // Chave estrangeira
-
+  tenantId String @map("tenant_id")
+  
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
   @@map("users")
 }
 
-// Modelo para o Contato (o cliente do seu cliente, que manda msg no WhatsApp)
-model Contact {
-  id   String @id @default(uuid())
-  waId String // O ID do WhatsApp (ex: "551199998888@c.us")
-  name String? // Nome que o usuário pode salvar para o contato
+// Modelo 'Product' (Funis de Venda)
+model Product {
+  id    String @id @default(uuid())
+  name  String 
+  
+  description     String?   @db.Text
+  checkoutUrl     String?   @map("checkout_url")
+  benefits        String[]  @default([])
+  keywords        String[]  @default([])
+  
+  salesFunnel       Json?   @map("sales_funnel")
+  triggeredFunnels  Json?   @map("triggered_funnels")
 
-  // Relacionamento:
-  // Um Contato pertence a UM Tenant
   tenant   Tenant @relation(fields: [tenantId], references: [id])
   tenantId String @map("tenant_id")
 
-  // Relacionamento:
-  // Um Contato tem MUITAS Mensagens
-  messages Message[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@map("products")
+}
+
+// Modelo 'Contact' (Cliente do WhatsApp)
+model Contact {
+  id   String @id @default(uuid())
+  waId String 
+  name String?
+
+  // --- Campos de Estado do Bot ---
+  botStatus            BotStatus? @default(ACTIVE) @map("bot_status")
+  currentProductId     String?    @map("current_product_id")
+  currentStep          Int?       @default(1) @map("current_step")
+  lastUserMessage      String?    @db.Text @map("last_user_message")
+  mainFunnelExecuted   Boolean?   @default(false) @map("main_funnel_executed")
+  profilePic           String?    @map("profile_pic")
+  status               String?    @default("WAITING_GEMINI")
+  lastMessageAt        DateTime?  @map("last_message_at")
+  tags                 String[]   @default([]) // Tags do contato
+
+  // --- Relacionamentos ---
+  tenant   Tenant  @relation(fields: [tenantId], references: [id])
+  tenantId String  @map("tenant_id") 
+  
+  messages Message[] 
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([tenantId, waId])
   @@map("contacts")
 }
 
-// Modelo para as Mensagens
+// Modelo 'Message' (Histórico da Conversa)
 model Message {
   id     String @id @default(uuid())
-  body   String // O corpo da mensagem
-  fromMe Boolean // true se foi o bot/usuário que enviou, false se foi o Contato
-  ack    Int? // Status da msg (1, 2, 3... lida, entregue, etc.)
+  body   String @db.Text 
   
-  // Relacionamento:
-  // Uma Mensagem pertence a UM Contato
-  contact   Contact @relation(fields: [contactId], references: [id])
+  // --- Campos da Mensagem ---
+  role      MessageRole @default(USER) // Enum: USER ou MODEL
+  status    String?     // Ex: "respondido", "sent"
+  type      String?     @default("text") 
+  mediaUrl  String?     @map("media_url")
+  mimeType  String?     @map("mime_type")
+  
+  timestamp DateTime @default(now())
+
+  // --- Relacionamento com CASCADE ---
+  // onDelete: Cascade faz com que, ao deletar o Contato, todas as mensagens dele sumam
+  contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
   contactId String  @map("contact_id")
 
-  timestamp DateTime @default(now()) // Timestamp da mensagem
-
   @@map("messages")
+}
+
+// Modelo 'ProcessedMessage' (Idempotência)
+model ProcessedMessage {
+  wamid     String   @id 
+  processedAt DateTime @default(now())
+
+  @@map("processed_messages")
 }
