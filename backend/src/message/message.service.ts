@@ -78,9 +78,7 @@ export class MessageService {
   }
 
   update(id: string, updateMessageDto: UpdateMessageDto) {
-    // Nota: O UpdateMessageDto também precisará ser atualizado
-    // para remover 'ack' e 'fromMe', mas ele não está causando
-    // o erro de compilação agora.
+    
     return this.prisma.message.update({
       where: { id },
       data: updateMessageDto,

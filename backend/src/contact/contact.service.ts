@@ -60,13 +60,24 @@ export class ContactService {
   // ---
   // BUSCAR TODOS (Modificado para filtrar por Tenant)
   // ---
-  async findAllByTenant(tenantId: string) {
-    if (!tenantId) {
-      return []; // Ou lançar um erro, se preferir
-    }
+  findAllByTenant(tenantId: string) {
     return this.prisma.contact.findMany({
-      where: {
-        tenantId: tenantId,
+      where: { tenantId },
+      include: {
+        // Inclui a contagem de mensagens NÃO LIDAS
+        _count: {
+          select: { 
+            messages: { 
+              where: { 
+                role: 'USER',       // Apenas mensagens do cliente
+                status: { not: 'read' } // Que não foram lidas
+              } 
+            } 
+          }
+        }
+      },
+      orderBy: {
+        lastMessageAt: 'desc', // Ordena pelos mais recentes
       },
     });
   }

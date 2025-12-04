@@ -119,6 +119,8 @@ model Contact {
 model Message {
   id     String @id @default(uuid())
   body   String @db.Text 
+
+  wamid     String?  @unique // O ID oficial do WhatsApp
   
   // --- Campos da Mensagem ---
   role      MessageRole @default(USER) // Enum: USER ou MODEL

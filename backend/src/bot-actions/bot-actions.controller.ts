@@ -24,6 +24,10 @@ import { UpdateTagDto } from './dto/update-tag.dto';
 export class BotActionsController {
   constructor(private readonly botActionsService: BotActionsService) { }
 
+  @Post(':id/read')
+  async markAsRead(@Param('id') contactId: string) {
+    return this.botActionsService.markMessagesAsRead(contactId);
+  }
 
  @Get('contacts')
   findAllContacts() {

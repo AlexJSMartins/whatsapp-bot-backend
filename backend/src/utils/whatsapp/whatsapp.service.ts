@@ -5,6 +5,14 @@ import axios from 'axios';
 import { MediaUrlResponse } from '../bot.types';
 import FormData from 'form-data';
 import { Readable } from 'stream';
+import ffmpeg from 'fluent-ffmpeg';
+import * as ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
+import * as fs from 'fs'; 
+import * as tmp from 'tmp-promise'; 
+import * as path from 'path';
+
+// Isso diz para a biblioteca onde está o executável (seja Windows ou Linux)
+ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 
 interface MetaMediaUploadResponse {
   id: string;
@@ -24,8 +32,6 @@ export class WhatsappService {
     this.graphApiBaseUrl = `https://graph.facebook.com/${apiVersion}`;
   }
 
-  // --- (Funções de envio por LINK: sendTextMessage, etc. ... Ficam aqui) ---
-  // ... (sendTextMessage, sendImageMessage, etc. ... )
   
   async sendTextMessage(
     to: string,
@@ -150,49 +156,165 @@ export class WhatsappService {
   }
 
   // =======================================================
-  // FUNÇÕES DE UPLOAD E ENVIO POR ID
+  // FUNÇÕES DE CONVERSÃO E COMPRESSÃO (NOVAS)
+  // =======================================================
+
+  private async convertAudioToOggOpus(buffer: Buffer): Promise<string> {
+    return new Promise(async (resolve, reject) => {
+      try {
+        const inputTemp = await tmp.file({ postfix: '.tmp' });
+        await fs.promises.writeFile(inputTemp.path, buffer);
+        const outputTemp = await tmp.file({ postfix: '.ogg' });
+        
+        ffmpeg(inputTemp.path)
+          .toFormat('ogg')
+          .audioCodec('libopus')
+          .on('error', (err) => { reject(err); inputTemp.cleanup(); })
+          .on('end', () => { inputTemp.cleanup(); resolve(outputTemp.path); })
+          .save(outputTemp.path);
+      } catch (error) { reject(error); }
+    });
+  }
+
+  // --- NOVO: COMPRESSOR DE IMAGEM ---
+  private async compressImage(buffer: Buffer): Promise<string> {
+    return new Promise(async (resolve, reject) => {
+      try {
+        const inputTemp = await tmp.file({ postfix: '.tmp' });
+        await fs.promises.writeFile(inputTemp.path, buffer);
+        const outputTemp = await tmp.file({ postfix: '.jpg' }); // Converte para JPG (ocupa menos espaço)
+        
+        ffmpeg(inputTemp.path)
+          .outputOptions('-q:v 15') // Qualidade variável (quanto maior o numero, menor a qualidade/tamanho no ffmpeg images)
+          // Se 15 ainda for grande, aumente para 20 ou 25
+          .on('error', (err) => { reject(err); inputTemp.cleanup(); })
+          .on('end', () => { 
+              console.log('[Compress] Imagem comprimida com sucesso.');
+              inputTemp.cleanup(); 
+              resolve(outputTemp.path); 
+           })
+          .save(outputTemp.path);
+      } catch (error) { reject(error); }
+    });
+  }
+
+  // --- NOVO: COMPRESSOR DE VÍDEO ---
+  private async compressVideo(buffer: Buffer): Promise<string> {
+    return new Promise(async (resolve, reject) => {
+      try {
+        const inputTemp = await tmp.file({ postfix: '.mp4' });
+        await fs.promises.writeFile(inputTemp.path, buffer);
+        const outputTemp = await tmp.file({ postfix: '.mp4' });
+        
+        ffmpeg(inputTemp.path)
+          .videoCodec('libx264')
+          .outputOptions('-crf 28') // CRF controla qualidade (23 é padrão, 28 comprime bem mais)
+          .outputOptions('-preset fast')
+          .on('error', (err) => { reject(err); inputTemp.cleanup(); })
+          .on('end', () => { 
+              console.log('[Compress] Vídeo comprimido com sucesso.');
+              inputTemp.cleanup(); 
+              resolve(outputTemp.path); 
+           })
+          .save(outputTemp.path);
+      } catch (error) { reject(error); }
+    });
+  }
+
+ // =======================================================
+  // UPLOAD MEDIA TO META (ATUALIZADO PARA COMPRIMIR)
   // =======================================================
 
   async uploadMediaToMeta(
-    file: Express.Multer.File,
+    file: Express.Multer.File, // ou o objeto mock que criamos
     phoneNumberId: string,
     tenantAccessToken: string,
   ): Promise<string> {
     const url = `${this.graphApiBaseUrl}/${phoneNumberId}/media`;
-
-    const fileStream = Readable.from(file.buffer);
     const form = new FormData();
+
     form.append('messaging_product', 'whatsapp');
-    form.append('file', fileStream, {
-      filename: file.originalname,
-      contentType: file.mimetype,
-    });
 
+    // 1. DETECÇÃO DE TIPO E TAMANHO
+    const isAudio = file.mimetype.includes('audio') || 
+    file.mimetype.includes('application/ogg');
+    const isImage = file.mimetype.includes('image');
+    const isVideo = file.mimetype.includes('video');
+
+    
+    // Tamanho em Bytes (5MB = 5 * 1024 * 1024 = 5242880)
+    const MAX_IMAGE_SIZE = 5 * 1024 * 1024; 
+    const MAX_VIDEO_SIZE = 16 * 1024 * 1024;
+    
     try {
-      const response = await axios.post<MetaMediaUploadResponse>(url, form, {
-        headers: {
-          ...form.getHeaders(),
-          Authorization: `Bearer ${tenantAccessToken}`,
-        },
-      });
+        let finalFilePath: string | null = null;
+        let finalContentType = file.mimetype;
+        let finalFilename = file.originalname;
 
-      if (response.data && response.data.id) {
-        console.log(
-          `[API] Mídia ${file.originalname} enviada para Meta. ID: ${response.data.id}`,
-        );
-        return response.data.id;
-      }
-      throw new Error('Falha ao obter ID de mídia da Meta');
+        // CASO 1: ÁUDIO (Sempre converte para Nota de Voz)
+        if (isAudio) {
+            console.log(`[Upload] Processando áudio...`);
+            finalFilePath = await this.convertAudioToOggOpus(file.buffer);
+            finalContentType = 'audio/ogg';
+            finalFilename = 'audio-converted.ogg';
+            
+        } 
+        
+        // CASO 2: IMAGEM (Comprime se for > 5MB)
+        else if (isImage && file.size > MAX_IMAGE_SIZE) {
+            console.log(`[Upload] Imagem muito grande (${(file.size/1024/1024).toFixed(2)}MB). Comprimindo...`);
+            finalFilePath = await this.compressImage(file.buffer);
+            finalContentType = 'image/jpeg'; // Sempre vira JPG
+            finalFilename = 'image-compressed.jpg';
+        }
+
+        // CASO 3: VÍDEO (Comprime se for > 16MB)
+        else if (isVideo && file.size > MAX_VIDEO_SIZE) {
+            console.log(`[Upload] Vídeo muito grande (${(file.size/1024/1024).toFixed(2)}MB). Comprimindo...`);
+            finalFilePath = await this.compressVideo(file.buffer);
+            finalContentType = 'video/mp4';
+            finalFilename = 'video-compressed.mp4';
+        }
+
+        // PREPARAÇÃO DO STREAM
+        if (finalFilePath) {
+            // Se houve conversão/compressão, lê do arquivo temporário
+            const convertedFileStream = fs.createReadStream(finalFilePath);
+            form.append('file', convertedFileStream, {
+                filename: finalFilename,
+                contentType: finalContentType,
+            });
+        } else {
+            // Caso contrário, usa o buffer original
+            const fileStream = Readable.from(file.buffer);
+            form.append('file', fileStream, {
+                filename: file.originalname,
+                contentType: file.mimetype,
+            });
+        }
+
+        // ENVIO PARA A API
+        const response = await axios.post<MetaMediaUploadResponse>(url, form, {
+            headers: {
+            ...form.getHeaders(),
+            Authorization: `Bearer ${tenantAccessToken}`,
+            },
+        });
+
+        if (response.data && response.data.id) {
+            return response.data.id;
+        }
+        throw new Error('Falha ao obter ID de mídia da Meta');
+
     } catch (error: any) {
-      console.error(
-        `[API] Erro ao fazer upload da mídia para Meta:`,
-        error.response?.data?.error || error.message,
-      );
-      throw new InternalServerErrorException('Falha no upload para Meta');
+        console.error(
+            `[API] Erro ao fazer upload da mídia para Meta:`,
+            error.response?.data || error.message,
+        );
+        throw new InternalServerErrorException('Falha no upload para Meta');
     }
   }
-
-  // 🔽🔽🔽 **INÍCIO DAS CORREÇÕES (ADICIONANDO LOGS)** 🔽🔽🔽
+  
 
   async sendImageMessageById(
     to: string,
@@ -273,15 +395,21 @@ export class WhatsappService {
     );
   }
   
-  // 🔼🔼🔼 **FIM DAS CORREÇÕES** 🔼🔼🔼
+  
 
-  // --- (Funções 'markMessageAsRead', 'getMediaUrl', 'downloadMedia'...) ---
-  // ...
+  
   async markMessageAsRead(
     messageId: string,
     tenantAccessToken: string,
     phoneNumberId: string,
+    delayMs: number = 0,
   ): Promise<void> {
+
+     // Se foi passado um delay, aguarda antes de enviar
+    if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    
     const payload = {
       messaging_product: 'whatsapp',
       status: 'read',
@@ -372,8 +500,8 @@ export class WhatsappService {
       throw new Error('Credenciais do Tenant não configuradas.');
     }
     
-    // 🔽🔽🔽 ADICIONE O LOG DE DIAGNÓSTICO AQUI 🔽🔽🔽
-    console.log(`[SEND] Enviando Payload tipo: ${payload.type}, Para: ${payload.to}`);
+    const logType = payload.type || payload.status || 'unknown';
+    console.log(`[SEND] Enviando Payload tipo: ${logType}, Para: ${payload.to || 'API'}`);
     // console.log('[SEND] Payload Detalhado:', JSON.stringify(payload, null, 2)); // Descomente para debug total
     
     const url = `${this.graphApiBaseUrl}/${phoneNumberId}/messages`;

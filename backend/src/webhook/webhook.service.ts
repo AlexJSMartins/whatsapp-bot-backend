@@ -8,6 +8,7 @@ import { Contact, Product, Tenant, Message } from '@prisma/client';
 import { Content } from '@google/generative-ai';
 import { EventsGateway } from 'src/events/events.gateway';
 import { Express } from 'express'; // Para o mock do Multer
+import axios from 'axios';
 
 // =======================================================
 // TIPOS E INTERFACES
@@ -22,6 +23,7 @@ interface BufferedMessage {
   latestUserMessage: MessagePart; // A última mensagem (para ter metadados)
   latestSavedMessage: Message; // A última salva no banco
   triggerFunnelNow: boolean; // Se alguma msg do lote ativou gatilho
+  latestWamid: string;
 }
 
 @Injectable()
@@ -43,7 +45,7 @@ export class WebhookService {
   // =================================================================
   // MÉTODO PÚBLICO: processWebhookEvent
   // =================================================================
-  async processWebhookEvent(body: any) {
+   async processWebhookEvent(body: any) {
     if (body.object !== 'whatsapp_business_account' || !body.entry) return;
 
     try {
@@ -51,177 +53,104 @@ export class WebhookService {
       if (change.field !== 'messages' || !change.value.messages) return;
 
       const message = change.value.messages[0];
-      const phoneNumberFromMeta = change.value.metadata.phone_number_id;
-      if (!phoneNumberFromMeta) {
-        console.warn('Webhook recebido sem phone_number_id na metadata.');
-        return;
-      }
-      const phoneNumberId = String(phoneNumberFromMeta);
+      const phoneNumberId = change.value.metadata.phone_number_id;
+      if (!phoneNumberId) return;
 
       const from = message.from;
       const wamid = message.id;
 
-      // --- 1. IDEMPOTÊNCIA ---
+      // 1. IDEMPOTÊNCIA
       if (!wamid) return;
       const alreadyProcessed = await this.prisma.processedMessage.findUnique({ where: { wamid } });
-      if (alreadyProcessed) {
-        console.log(`[IDEMPOTÊNCIA] Mensagem duplicada ${wamid}. Ignorando.`);
-        return;
-      }
+      if (alreadyProcessed) return;
       await this.prisma.processedMessage.create({ data: { wamid } });
 
-      // --- 2. BUSCA DO TENANT ---
-      const tenantConfig = await this.prisma.tenant.findUnique({ where: { phoneNumberId: phoneNumberId } });
+      // 2. BUSCA TENANT
+      const tenantConfig = await this.prisma.tenant.findUnique({ where: { phoneNumberId } });
+      if (!tenantConfig) return;
 
-      if (!tenantConfig || !tenantConfig.metaAccessToken || !tenantConfig.phoneNumberId) {
-        console.error(`[CRÍTICO] Tenant incompleto para Phone ID: ${phoneNumberId}.`);
-        return;
-      }
+      const bufferKey = `${tenantConfig.id}_${from}`;
 
-      const tenantId = tenantConfig.id;
-      const bufferKey = `${tenantId}_${from}`;
 
-      // Marca como lida
-      await this.whatsappService.markMessageAsRead(
-        wamid,
-        tenantConfig.metaAccessToken,
-        phoneNumberId
-      );
 
-      // --- 3. ENCONTRA OU CRIA O CONTATO ---
+      // 3. CONTATO
       const contactData = change.value.contacts?.[0];
-      const contactName = contactData?.profile?.name || from;
-      const profilePic = contactData?.profile_pic_url || null;
-
       const contact = await this.prisma.contact.upsert({
-        where: { tenantId_waId: { tenantId, waId: from } },
+        where: { tenantId_waId: { tenantId: tenantConfig.id, waId: from } },
         create: {
-          waId: from,
-          name: contactName,
-          profilePic: profilePic,
-          tenantId: tenantId,
-          lastMessageAt: new Date(),
-          status: 'WAITING_GEMINI',
-          botStatus: 'ACTIVE',
+            waId: from, 
+            name: contactData?.profile?.name || from, 
+            tenantId: tenantConfig.id,
+            status: 'WAITING_GEMINI' 
         },
-        update: {
-          name: contactName,
-          profilePic: profilePic,
-          lastMessageAt: new Date(),
+        update: { 
+            name: contactData?.profile?.name || from,
+            lastMessageAt: new Date()
         },
-        include: { messages: { orderBy: { timestamp: 'asc' }, take: 20 } },
       });
 
-      // --- 4. VERIFICA O STATUS DO BOT ---
-      if (contact.botStatus === 'PAUSED') {
-        console.log(`Bot PAUSADO para ${contact.id}. Salvando...`);
-
-        // Salva a mensagem normalmente mesmo com o bot pausado
-        const processedMsg = await this.handleIncomingMessageContent(message, tenantConfig, contact.id);
-
-        if (processedMsg) {
-          await this.saveMessage(contact.id, 'USER', processedMsg);
-        }
-        return;
-      }
-
-      // --- 5. PROCESSA O PAYLOAD ---
-      // Chamamos a função que sabe baixar midias
+      // 4. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE (PARA APARECER NO PAINEL)
       const userMessage = await this.handleIncomingMessageContent(message, tenantConfig, contact.id);
-      let triggerFunnelNow = false;
+      
+      if (userMessage) {
+          // SALVA NO BANCO AGORA!
+          const savedMsg = await this.saveMessage(contact.id, 'USER', userMessage, wamid);
+          
+          // Se o bot estiver pausado, paramos aqui (mensagem salva, painel atualizado)
+          if (contact.botStatus === 'PAUSED') return;
 
-      if (!userMessage) {
-        console.log(`[${tenantId}] Mensagem ignorada ou tipo desconhecido.`);
-        return;
-      }
+          // 5. LÓGICA DE BUFFER (ACUMULAR TEXTO PARA INTELIGÊNCIA)
+          let triggerNow = false;
+          if (message.type === 'interactive') triggerNow = true;
 
-      // Salva no banco (AGORA COM URL CORRETA SE FOR MÍDIA)
-      const savedUserMessage = await this.saveMessage(contact.id, 'USER', userMessage);
+          if (this.messageBuffers.has(bufferKey)) {
+            const buffer = this.messageBuffers.get(bufferKey)!;
+            clearTimeout(buffer.timer);
+            
+            // Acumula texto
+            const newText = userMessage.type === 'text' ? userMessage.text : ` [${userMessage.type}] `;
+            buffer.accumulatedText += ` ${newText}`;
+            buffer.latestUserMessage = userMessage; // Atualiza contexto
+            buffer.latestWamid = wamid; // Atualiza o ID para marcar como lido depois
+            if (triggerNow) buffer.triggerFunnelNow = true;
 
-      // Verifica se é uma resposta de lista interativa (gatilho de funil)
-      if (message.type === 'interactive' && message.interactive?.type === 'list_reply') {
-        const selectedId = message.interactive.list_reply.id;
-        const productId = selectedId.replace('product_', '');
-
-        await this.prisma.contact.update({
-          where: { id: contact.id },
-          data: { currentProductId: productId, status: 'IN_FUNNEL', mainFunnelExecuted: false },
-        });
-        triggerFunnelNow = true;
-      }
-
-      // --- 6. LÓGICA DE BUFFER (DEBOUNCE) ---
-
-      if (this.messageBuffers.has(bufferKey)) {
-        const existingBuffer = this.messageBuffers.get(bufferKey);
-        clearTimeout(existingBuffer!.timer);
-
-        // Acumula o texto (se for texto)
-        const newText = userMessage.type === 'text' ? userMessage.text : ` [${userMessage.type}] `;
-        existingBuffer!.accumulatedText += ` ${newText}`;
-
-        // Atualiza as referências
-        existingBuffer!.latestUserMessage = userMessage; // Mantém o objeto mais recente (com rawData se for o caso)
-        existingBuffer!.latestSavedMessage = savedUserMessage;
-        if (triggerFunnelNow) existingBuffer!.triggerFunnelNow = true;
-
-        // Define novo timer
-        existingBuffer!.timer = setTimeout(() => {
-          this.flushBuffer(bufferKey, tenantConfig, contact);
-        }, this.BUFFER_DELAY_MS);
-
-        console.log(`[Buffer] Mensagem acumulada para ${from}. Aguardando...`);
-
-      } else {
-        // Primeiro fragmento
-        const newTimer = setTimeout(() => {
-          this.flushBuffer(bufferKey, tenantConfig, contact);
-        }, this.BUFFER_DELAY_MS);
-
-        this.messageBuffers.set(bufferKey, {
-          timer: newTimer,
-          accumulatedText: userMessage.type === 'text' ? userMessage.text : `[${userMessage.type}]`,
-          latestUserMessage: userMessage, // IMPORTANTE: Este objeto tem o rawData!
-          latestSavedMessage: savedUserMessage,
-          triggerFunnelNow: triggerFunnelNow
-        });
-
-        console.log(`[Buffer] Novo buffer iniciado para ${from}.`);
+            buffer.timer = setTimeout(() => this.flushBuffer(bufferKey, tenantConfig, contact), this.BUFFER_DELAY_MS);
+            
+          } else {
+            // Novo Buffer
+            const timer = setTimeout(() => this.flushBuffer(bufferKey, tenantConfig, contact), this.BUFFER_DELAY_MS);
+            this.messageBuffers.set(bufferKey, {
+                timer,
+                accumulatedText: userMessage.type === 'text' ? userMessage.text : `[${userMessage.type}]`,
+                latestUserMessage: userMessage,
+                latestSavedMessage: savedMsg,
+                triggerFunnelNow: triggerNow,
+                latestWamid: wamid // Guarda o ID desta mensagem
+            });
+          }
       }
 
     } catch (error) {
-      console.error('Erro CRÍTICO no processWebhookEvent:', error);
+      console.error('Erro no webhook:', error);
     }
   }
 
   // --- FUNÇÃO QUE DISPARA QUANDO O TIMER ACABA ---
-  private async flushBuffer(
-    bufferKey: string,
-    tenantConfig: TenantConfig,
-    contact: any // Contact com messages
-  ) {
+  private async flushBuffer(bufferKey: string, tenantConfig: TenantConfig, contact: any) {
     const bufferData = this.messageBuffers.get(bufferKey);
     if (!bufferData) return;
-
-    // Remove do mapa para limpar
     this.messageBuffers.delete(bufferKey);
 
-    console.log(`[Buffer] Disparando processamento para ${bufferKey}. Texto acumulado: "${bufferData.accumulatedText}"`);
+    const aggregatedMessage = { ...bufferData.latestUserMessage, text: bufferData.accumulatedText.trim() };
 
-    // Cria um "objeto de mensagem falso" contendo o texto acumulado
-    // Mantém o rawData da última mensagem (se houver), para o caso de ser um áudio picado
-    const aggregatedUserMessage = {
-      ...bufferData.latestUserMessage,
-      text: bufferData.accumulatedText.trim()
-    };
-
-    // Chama o processador principal com o texto acumulado e o objeto original (com rawData)
+    // Passamos o latestWamid para o processMessage
     await this.processMessage(
-      tenantConfig,
-      contact,
-      aggregatedUserMessage,
-      bufferData.latestSavedMessage,
-      bufferData.triggerFunnelNow
+        tenantConfig, 
+        contact, 
+        aggregatedMessage, 
+        bufferData.latestSavedMessage, 
+        bufferData.triggerFunnelNow,
+        bufferData.latestWamid // <--- NOVO ARGUMENTO
     );
   }
 
@@ -331,6 +260,7 @@ export class WebhookService {
     userMessage: MessagePart,      // <-- O objeto ORIGINAL com rawData e texto acumulado
     savedUserMessage: Message,     // <-- O objeto SALVO com o ID
     triggerFunnelNow: boolean,
+    wamidToMarkRead: string
   ) {
     const userId = conversationState.waId;
     const conversationId = conversationState.id;
@@ -338,94 +268,114 @@ export class WebhookService {
     const tenantAccessToken = tenantConfig.metaAccessToken!;
     const geminiApiKey = tenantConfig.geminiApiKey;
 
-    try {
-      const tenantProducts = await this.prisma.product.findMany({
-        where: { tenantId: tenantConfig.id },
-      });
+    // Helper para marcar lido
+    const markReadSuccess = async () => {
+        await this.whatsappService.markMessageAsRead(wamidToMarkRead, tenantAccessToken, phoneNumberId);
+    };
 
+    try {
+      const tenantProducts = await this.prisma.product.findMany({ where: { tenantId: tenantConfig.id } });
       let product = tenantProducts.find(p => p.id === conversationState.currentProductId);
       let actionTaken = false;
 
-      // 1. Busca Produto por Keyword
+      // PASSO 1 & 1.5: Identificação de Produto
       if (!product) {
-        const matchedProduct = this.findProductByKeywords(userMessage.text, tenantProducts);
-        if (matchedProduct) {
-          console.log(`[${conversationId}] Produto encontrado via texto acumulado!`);
-          product = matchedProduct;
-          await this.prisma.contact.update({
-            where: { id: conversationId },
-            data: { currentProductId: matchedProduct.id, status: 'IN_FUNNEL' },
-          });
-          conversationState.currentProductId = matchedProduct.id;
-          conversationState.status = 'IN_FUNNEL';
-        }
+         product = this.findProductByKeywords(userMessage.text, tenantProducts);
+         if (!product) product = this.findProductByKeywords(userMessage.text, tenantProducts);
+         
+         if (product) {
+             conversationState.currentProductId = product.id;
+             conversationState.status = 'IN_FUNNEL';
+             await this.prisma.contact.update({ where: { id: conversationId }, data: { currentProductId: product.id, status: 'IN_FUNNEL' }});
+         }
       }
 
-      // 2. Funil Principal
-      if (product && conversationState.status === 'IN_FUNNEL' && !conversationState.mainFunnelExecuted) {
-        const salesFunnel = product.salesFunnel as any[];
-        if (salesFunnel && salesFunnel.length > 0) {
-          const introText = `Olá! Vi que você tem interesse em ${product.name}.`;
-          await this.whatsappService.sendTextMessage(userId, introText, tenantAccessToken, phoneNumberId);
-          await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: introText });
-
-          await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
-
-          await this.prisma.contact.update({ where: { id: conversationId }, data: { status: 'WAITING_GEMINI', mainFunnelExecuted: true } });
-          actionTaken = true;
-        }
-      }
-
-      // 3. Gatilhos
+      // PASSO 2: GATILHOS
       const triggeredFunnels = product?.triggeredFunnels as any[];
       if (!actionTaken && triggeredFunnels) {
         for (const trigger of triggeredFunnels) {
-          if (trigger.trigger_keywords?.some((kw: string) => kw && userMessage.text.toLowerCase().includes(kw.toLowerCase()))) {
-            actionTaken = true;
-            console.log(`[${conversationId}] Gatilho acionado pelo texto acumulado!`);
+          const isMatch = trigger.trigger_keywords?.some((kw: string) => kw && userMessage.text.toLowerCase().includes(kw.toLowerCase()));
+          if (isMatch) {
+            console.log(`[${conversationId}] Gatilho acionado: ${trigger.name}`);
+            
+            // SUCESSO: Marca como lida ANTES de enviar a resposta
+            await markReadSuccess();
+            
             if (trigger.funnel) await this.executeFunnel(userId, conversationId, trigger.funnel, conversationState, tenantAccessToken, phoneNumberId);
-            await this.prisma.contact.update({ where: { id: conversationId }, data: { status: 'WAITING_GEMINI' } });
+            actionTaken = true;
             break;
           }
         }
       }
 
-      // 4. Gemini
+      // PASSO 3: FUNIL PRINCIPAL
+      if (!actionTaken && product && conversationState.status === 'IN_FUNNEL' && !conversationState.mainFunnelExecuted) {
+         const salesFunnel = product.salesFunnel as any[];
+         if (salesFunnel && salesFunnel.length > 0) {
+            // SUCESSO: Marca como lida
+            await markReadSuccess();
+
+            const introText = `Olá! Vi que você tem interesse em ${product.name}.`;
+            await this.whatsappService.sendTextMessage(userId, introText, tenantAccessToken, phoneNumberId);
+            await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: introText });
+            await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
+            
+            await this.prisma.contact.update({ where: { id: conversationId }, data: { status: 'WAITING_GEMINI', mainFunnelExecuted: true }});
+            actionTaken = true;
+         }
+      }
+
+      // PASSO 4: GEMINI (FALLBACK)
       if (!actionTaken) {
         if (!geminiApiKey) {
-          console.error(`[${conversationId}] ERRO: Tenant sem geminiApiKey.`);
-          return;
+            console.log("Sem chave Gemini. Mensagem permanecerá NÃO LIDA.");
+            return; 
         }
 
-        const historyForGemini: Content[] = (conversationState.messages || []).map((msg: Message) => ({
-          role: msg.role === 'USER' ? 'user' : 'model',
-          parts: [{ text: msg.body }],
-        }));
+        let botResponseText: string | null = null;
+        
+        try {
+            // Prepara o contexto e a mensagem (USANDO SEU CÓDIGO)
+            const historyForGemini: Content[] = (conversationState.messages || []).map((msg: Message) => ({
+              role: msg.role === 'USER' ? 'user' : 'model',
+              parts: [{ text: msg.body }],
+            }));
+    
+            const productData = this.buildProductDataString(product);
+            const finalSystemPrompt = tenantConfig.geminiPromptTemplate
+              ?.replace(/\${botName}/g, tenantConfig.botName || 'Assistente')
+              .replace(/\${companyName}/g, tenantConfig.companyName || 'Empresa')
+              .replace(/\${productData}/g, productData) || 'Seja útil.';
+    
+            const geminiMessage: MessagePart = {
+              type: (userMessage.type as MessagePart['type']) || 'text',
+              text: userMessage.text, 
+              mediaUrl: userMessage.mediaUrl || undefined,
+              mimeType: userMessage.mimeType || undefined,
+              rawData: userMessage.rawData || undefined,
+            };
+            
+            // 4.2: Tenta a chamada
+            botResponseText = await this.geminiService.getGeminiResponse(
+              finalSystemPrompt,
+              historyForGemini,
+              geminiMessage,
+              geminiApiKey,
+            );
+            const history = (conversationState.messages || []).map(m => ({ role: m.role === 'USER' ? 'user' : 'model', parts: [{ text: m.body }] }));
+            const prompt = tenantConfig.geminiPromptTemplate?.replace('${botName}', tenantConfig.botName || 'Bot') || 'Ajude o cliente.';
+            
+            botResponseText = await this.geminiService.getGeminiResponse(prompt, history, userMessage, geminiApiKey);
 
-        const productData = this.buildProductDataString(product);
-        const finalSystemPrompt = tenantConfig.geminiPromptTemplate
-          ?.replace(/\${botName}/g, tenantConfig.botName || 'Assistente')
-          .replace(/\${companyName}/g, tenantConfig.companyName || 'Empresa')
-          .replace(/\${productData}/g, productData) || 'Seja útil.';
+        } catch (error) {
+             // 4.3: SE FALHAR (503, etc.), captura o erro e ZERA a resposta
+             console.error(`[${conversationId}] ❌ ERRO FATAL NO GEMINI. Resposta bloqueada para o cliente.`, error);
+             botResponseText = null; 
+        }
 
-        // Monta a mensagem para o Gemini usando o 'userMessage' (que tem o rawData)
-        // e o 'userMessage.text' (que tem o texto acumulado "Oi tudo bem")
-        const geminiMessage: MessagePart = {
-          type: (userMessage.type as MessagePart['type']) || 'text',
-          text: userMessage.text, // Texto acumulado
-          mediaUrl: userMessage.mediaUrl || undefined,
-          mimeType: userMessage.mimeType || undefined,
-          rawData: userMessage.rawData || undefined, // Base64 (se houver)
-        };
-
-        const botResponseText = await this.geminiService.getGeminiResponse(
-          finalSystemPrompt,
-          historyForGemini,
-          geminiMessage,
-          geminiApiKey,
-        );
-
+        // --- BLOCO DE RESPOSTA FINAL (SÓ EXECUTA SE botResponseText TIVER CONTEÚDO) ---
         if (botResponseText) {
+          await markReadSuccess();
           await this.whatsappService.sendTextMessage(userId, botResponseText, tenantAccessToken, phoneNumberId);
           await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: botResponseText });
 
@@ -435,16 +385,19 @@ export class WebhookService {
             data: { status: 'respondido' }
           });
         }
+        // Se botResponseText for null (erro), ele simplesmente não faz nada.
       }
 
     } catch (error) {
+      // Este catch é o catch geral do processMessage (menos provável de ser atingido agora)
       console.error(`Erro no processMessage:`, error);
     }
   }
-
   // =================================================================
   // MÉTODOS AUXILIARES
   // =================================================================
+
+  
 
   private async executeFunnel(userId: string, conversationId: string, steps: any[], conversationState: any, tenantAccessToken: string, phoneNumberId: string) {
     console.log(`[${conversationId}] Executando funil...`);
@@ -461,68 +414,108 @@ export class WebhookService {
 
       try {
         // --- 1. NORMALIZAÇÃO DA URL ---
-        // O Front manda em 'content', mas sistemas antigos podem mandar em 'audio_url'
         const mediaUrl = step.content || step.audio_url || step.video_url || step.image_url;
 
         let action = 'digitando';
         let baseDelay = 2500;
-
-        // Ajuste das ações baseadas no tipo
+        
         if (step.type === "audio") { action = "gravando áudio"; baseDelay = 5000; }
-        else if (step.type === "text") {
-          const content = step.text_fallback || step.content || "";
-          const lengthFactor = Math.min(content.length / 30, 6);
-          baseDelay = 1500 + lengthFactor * 500;
+        else if (step.type === "text") { 
+            const content = step.text_fallback || step.content || ""; 
+            const lengthFactor = Math.min(content.length / 30, 6); 
+            baseDelay = 1500 + lengthFactor * 500; 
         }
         else if (["image", "video", "document"].includes(step.type)) { action = "enviando mídia"; baseDelay = 3500; }
-
+        
         console.log(`[SIMULAÇÃO] ${action} para ${userId}...`);
-
-        // Delay inicial (antes de enviar)
+        
         await new Promise((resolve) =>
           setTimeout(resolve, Math.max(step.delayBefore || baseDelay, 1500)),
         );
 
-        // --- 2. LÓGICA DE ENVIO CORRIGIDA ---
+        // --- FUNÇÃO AUXILIAR PARA DOWNLOAD E UPLOAD ---
+        const processMediaUpload = async (url: string, filename: string) => {
+            console.log(`[FUNIL] Baixando mídia para upload: ${url}`);
+            const response = await axios.get(url, { responseType: 'arraybuffer' });
+            const buffer = Buffer.from(response.data as any);
+            
+            const mockFile: any = {
+                buffer: buffer,
+                originalname: filename,
+                mimetype: response.headers['content-type'],
+                size: buffer.length
+            };
+            // Faz o upload (Se for áudio converte, se for imagem só sobe)
+            return await this.whatsappService.uploadMediaToMeta(mockFile, phoneNumberId, tenantAccessToken);
+        };
 
+        // --- 2. LÓGICA DE ENVIO ---
+        
         if (step.type === 'audio' && mediaUrl) {
-          // CORREÇÃO: Usa a variável normalizada 'mediaUrl'
-          await this.whatsappService.sendAudioMessage(userId, mediaUrl, tenantAccessToken, phoneNumberId);
-          messagePayload = { type: 'audio', text: replacePlaceholders(step.text_fallback || `[Áudio]`), mediaUrl: mediaUrl };
-
+          try {
+             const mediaId = await processMediaUpload(mediaUrl, 'audio_funnel.mp3');
+             await this.whatsappService.sendAudioMessageById(userId, mediaId, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'audio', text: replacePlaceholders(step.text_fallback || `[Áudio]`), mediaUrl: mediaUrl };
+          } catch (err) {
+             console.error('[FUNIL] Falha upload audio, tentando URL...', err);
+             await this.whatsappService.sendAudioMessage(userId, mediaUrl, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'audio', text: replacePlaceholders(step.text_fallback || `[Áudio]`), mediaUrl: mediaUrl };
+          }
+        
         } else if (step.type === 'image' && mediaUrl) {
           const caption = replacePlaceholders(step.caption || '');
-          await this.whatsappService.sendImageMessage(userId, mediaUrl, caption, tenantAccessToken, phoneNumberId);
-          messagePayload = { type: 'image', text: caption || `[Imagem]`, mediaUrl: mediaUrl };
-
+          try {
+             // Tenta enviar por ID (Mais estável)
+             const mediaId = await processMediaUpload(mediaUrl, 'image_funnel.jpg');
+             await this.whatsappService.sendImageMessageById(userId, mediaId, caption, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'image', text: caption || `[Imagem]`, mediaUrl: mediaUrl };
+          } catch (err) {
+             console.error('[FUNIL] Falha upload imagem, tentando URL...', err);
+             await this.whatsappService.sendImageMessage(userId, mediaUrl, caption, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'image', text: caption || `[Imagem]`, mediaUrl: mediaUrl };
+          }
+        
         } else if (step.type === 'document' && mediaUrl) {
           const fileName = replacePlaceholders(step.fileName || 'Documento.pdf');
-          await this.whatsappService.sendDocumentMessage(userId, mediaUrl, fileName, tenantAccessToken, phoneNumberId);
-          messagePayload = { type: 'document', text: `[Documento: ${fileName}]`, mediaUrl: mediaUrl };
+          try {
+             const mediaId = await processMediaUpload(mediaUrl, fileName);
+             await this.whatsappService.sendDocumentMessageById(userId, mediaId, fileName, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'document', text: `[Documento: ${fileName}]`, mediaUrl: mediaUrl };
+          } catch (err) {
+             console.error('[FUNIL] Falha upload documento, tentando URL...', err);
+             await this.whatsappService.sendDocumentMessage(userId, mediaUrl, fileName, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'document', text: `[Documento: ${fileName}]`, mediaUrl: mediaUrl };
+          }
 
         } else if (step.type === 'video' && mediaUrl) {
           const caption = replacePlaceholders(step.caption || '');
-          await this.whatsappService.sendVideoMessage(userId, mediaUrl, caption, tenantAccessToken, phoneNumberId);
-          messagePayload = { type: 'video', text: caption || `[Vídeo]`, mediaUrl: mediaUrl };
-
+          try {
+             const mediaId = await processMediaUpload(mediaUrl, 'video_funnel.mp4');
+             await this.whatsappService.sendVideoMessageById(userId, mediaId, caption, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'video', text: caption || `[Vídeo]`, mediaUrl: mediaUrl };
+          } catch (err) {
+             console.error('[FUNIL] Falha upload vídeo, tentando URL...', err);
+             await this.whatsappService.sendVideoMessage(userId, mediaUrl, caption, tenantAccessToken, phoneNumberId);
+             messagePayload = { type: 'video', text: caption || `[Vídeo]`, mediaUrl: mediaUrl };
+          }
+        
         } else {
-          // Fallback para TEXTO
-          const content = step.text_fallback || step.content; // Aqui 'content' é texto mesmo
+          // TEXTO
+          const content = step.text_fallback || step.content;
           if (!content) continue;
-
+          
           const processedContent = replacePlaceholders(content);
           await this.whatsappService.sendTextMessage(userId, processedContent, tenantAccessToken, phoneNumberId);
           messagePayload = { type: 'text', text: processedContent };
         }
 
-        // Salva e atualiza o passo atual
+        // Salva e atualiza
         await this.saveMessage(conversationId, 'MODEL', messagePayload!);
         await this.prisma.contact.update({
           where: { id: conversationId },
           data: { currentStep: step.step || 0 },
         });
 
-        // Delay final (após enviar)
         await new Promise((resolve) =>
           setTimeout(resolve, step.delayAfter || 1200),
         );
@@ -544,7 +537,12 @@ export class WebhookService {
     return product ? `Produto: ${product.name}` : '';
   }
 
-  private async saveMessage(contactId: string, role: 'USER' | 'MODEL', payload: MessagePart): Promise<Message> {
+  private async saveMessage(
+    contactId: string, 
+    role: 'USER' | 'MODEL', 
+    payload: MessagePart, 
+    wamid?: string
+  ): Promise<Message> {
     try {
       const newMessage = await this.prisma.message.create({
         data: {
@@ -554,7 +552,8 @@ export class WebhookService {
           type: payload.type || 'text',
           mediaUrl: payload.mediaUrl,
           mimeType: payload.mimeType,
-          status: payload.status || 'sent'
+          status: payload.status || 'sent',
+          wamid: wamid || null,
         }
       });
 

@@ -14,7 +14,7 @@ export class GeminiService {
   ): Promise<string> {
     if (!geminiApiKey) {
       console.error('Chave de API do Gemini não fornecida para este tenant.');
-      return 'Desculpe, estou com um problema de configuração e não posso responder agora.';
+      return '';
     }
 
     try {
@@ -68,7 +68,7 @@ export class GeminiService {
       return response.text();
     } catch (error) {
       console.error('Erro na comunicação com o Gemini:', error);
-      return 'Desculpe, estou com dificuldades para processar sua solicitação no momento. Tente novamente em breve.';
+      return '';
     }
   }
 }

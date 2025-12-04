@@ -24,8 +24,70 @@ export class BotActionsService {
     private eventsGateway: EventsGateway,
   ) {}
 
+  
+
+   async markMessagesAsRead(contactId: string) {
+    // 1. Busca mensagens não lidas deste contato no banco
+    const unreadMessages = await this.prisma.message.findMany({
+      where: {
+        contactId,
+        role: 'USER',
+        status: { not: 'read' }, // Filtra apenas as que não estão 'read'
+      },
+      select: { id: true, wamid: true } // usar apenas id disponível no schema
+    });
+
+    if (unreadMessages.length === 0) {
+      return { message: 'Nenhuma mensagem pendente.' };
+    }
+
+    // 2. Atualiza no Banco de Dados para 'read'
+    await this.prisma.message.updateMany({
+      where: {
+        contactId,
+        role: 'USER',
+        status: { not: 'read' },
+      },
+      data: { status: 'read' },
+    });
+
+    // 3. Opcional: Avisa a API do WhatsApp (Blue Ticks) para cada mensagem
+    // (Fazemos isso em background para não travar a resposta da API)
+    const contact = await this.prisma.contact.findUnique({ 
+        where: { id: contactId },
+        include: { tenant: true }
+    });
+
+    if (contact && contact.tenant?.metaAccessToken && contact.tenant?.phoneNumberId) {
+        unreadMessages.forEach(msg => {
+            if (msg.wamid) {
+                this.whatsappService.markMessageAsRead(
+                    msg.wamid,
+                    contact.tenant.metaAccessToken!, 
+                    contact.tenant.phoneNumberId!
+                ).catch(e => console.error("Erro ao marcar lido na Meta:", e.message));
+            }
+        });
+    }
+
+    return { success: true, count: unreadMessages.length };
+  }
+
   async findAllContacts() {
     return this.prisma.contact.findMany({
+      include: {
+        // Inclui a contagem de mensagens NÃO LIDAS
+        _count: {
+          select: { 
+            messages: { 
+              where: { 
+                role: 'USER',       
+                status: { not: 'read' } 
+              } 
+            } 
+          }
+        }
+      },
       orderBy: {
         lastMessageAt: 'desc',
       },
