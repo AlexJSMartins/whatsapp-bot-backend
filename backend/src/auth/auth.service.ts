@@ -1,3 +1,4 @@
+// backend/src/auth/auth.service.ts
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { UserService } from 'src/user/user.service';
@@ -93,7 +94,7 @@ export class AuthService {
       tenantId: user.tenantId,
     };
 
-    // (CORREÇÃO) Removemos o hash aqui, antes de enviar ao cliente
+  
     const { passwordHash: _, ...userWithoutPassword } = user;
 
     return {

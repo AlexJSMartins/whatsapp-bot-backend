@@ -1,8 +1,11 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query, UseGuards, Request } from '@nestjs/common';
 import { ContactService } from './contact.service';
 import { CreateContactDto } from './dto/create-contact.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
+import { AuthGuard } from '@nestjs/passport';
 
+
+@UseGuards(AuthGuard('jwt')) 
 @Controller('contact')
 export class ContactController {
   constructor(private readonly contactService: ContactService) {}
@@ -13,7 +16,15 @@ export class ContactController {
   }
 
   @Get()
-  findAll(@Query('tenantId') tenantId: string) {
+  
+  findAll(@Request() req) {
+    // O JwtStrategy já descodificou o token e colocou em req.user
+    const tenantId = req.user.tenantId;
+    
+    if (!tenantId) {
+        throw new Error("Tenant ID não encontrado no token.");
+    }
+
     return this.contactService.findAllByTenant(tenantId);
   }
 

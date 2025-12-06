@@ -87,15 +87,18 @@ export class ContactService {
   // ---
 
   async findOne(id: string) {
-    const contact = await this.prisma.contact.findUnique({
-      where: { id },
-    });
-
-    if (!contact) {
-      throw new NotFoundException(`Contato com ID "${id}" não encontrado`);
-    }
-    return contact;
-  }
+  return this.prisma.contact.findUnique({
+    where: { id },
+    include: { 
+      // ISSO É O QUE FALTA: Pedir para o banco trazer as mensagens junto
+      messages: {
+        orderBy: { timestamp: 'asc' } // Ordena da mais antiga para a mais recente
+      },
+      // Se você tiver tags, pode incluir também:
+      // tags: true 
+    }, 
+  });
+}
 
   update(id: string, updateContactDto: UpdateContactDto) {
     // Nota: O DTO de update não foi definido, mas a lógica é esta

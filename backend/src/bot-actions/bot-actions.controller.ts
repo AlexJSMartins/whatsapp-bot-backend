@@ -16,10 +16,8 @@ import { SendMessageDto } from './dto/send-message.dto';
 import { ToggleStatusDto } from './dto/toggle-status.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
 
-// 🚨 ISSO É CRUCIAL! 🚨
-// Protege TODAS as rotas deste controller.
-// Ninguém pode usá-las sem um token de login válido.
-//@UseGuards(AuthGuard('jwt'))
+
+@UseGuards(AuthGuard('jwt'))
 @Controller('bot-actions') // Rota base: /bot-actions
 export class BotActionsController {
   constructor(private readonly botActionsService: BotActionsService) { }

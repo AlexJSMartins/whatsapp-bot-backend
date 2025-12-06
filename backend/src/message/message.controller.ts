@@ -1,3 +1,4 @@
+// backend/src/message/message.controller.ts
 import { 
   Controller, 
   Get, 
@@ -6,11 +7,14 @@ import {
   Patch, 
   Param, 
   Delete,
-  Query, } from '@nestjs/common';
+  Query,
+  UseGuards, } from '@nestjs/common';
 import { MessageService } from './message.service';
 import { CreateMessageDto } from './dto/create-message.dto';
 import { UpdateMessageDto } from './dto/update-message.dto';
+import { AuthGuard } from '@nestjs/passport';
 
+@UseGuards(AuthGuard('jwt')) 
 @Controller('message')
 export class MessageController {
   constructor(private readonly messageService: MessageService) {}

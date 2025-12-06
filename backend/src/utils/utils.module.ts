@@ -4,10 +4,11 @@ import { GeminiService } from './gemini/gemini.service';
 import { WhatsappService } from './whatsapp/whatsapp.service';
 import { ConfigModule } from '@nestjs/config';
 import { EventsGateway } from 'src/events/events.gateway';
+import { EventsModule } from 'src/events/events.module';
 
 @Module({
-  imports: [ConfigModule, ],
-  providers: [StorageService, GeminiService, WhatsappService, EventsGateway],
-  exports: [StorageService, GeminiService, WhatsappService, EventsGateway],
+  imports: [ConfigModule, EventsModule ],
+  providers: [StorageService, GeminiService, WhatsappService],
+  exports: [StorageService, GeminiService, WhatsappService],
 })
 export class UtilsModule {}

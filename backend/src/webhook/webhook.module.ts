@@ -3,13 +3,14 @@ import { WebhookService } from './webhook.service';
 import { WebhookController } from './webhook.controller';
 import { UtilsModule } from 'src/utils/utils.module';
 import { PrismaModule } from 'src/prisma/prisma.module';
-import { EventsGateway } from 'src/events/events.gateway';
+
+import { EventsModule } from 'src/events/events.module';
 
 @Module({
   imports: [
     UtilsModule,
     PrismaModule,
-    EventsGateway,
+    EventsModule,
   ],
   controllers: [WebhookController],
   providers: [WebhookService],
