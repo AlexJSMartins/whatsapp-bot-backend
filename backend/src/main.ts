@@ -8,26 +8,34 @@ async function bootstrap() {
   // Use Fastify se estiver usando Express no resto do app
   const app = await NestFactory.create(AppModule);
 
-  // 1. Configuração do CORS (Aceitar requisições do seu frontend/socket/webhook)
+  // 1. Pega a URL do arquivo .env
+  const frontendUrl = process.env.FRONTEND_URL || '';
+
+  // 2. Cria um array de origens permitidas (separando por vírgula)
+  // Isso permite que funcione tanto no Localhost quanto na Vercel ao mesmo tempo
+  const allowedOrigins = frontendUrl.split(',').map(url => url.trim());
+
+  console.log('[CORS] Origens permitidas:', allowedOrigins);
+
+  // 3. Configuração do CORS Dinâmica
   app.enableCors({
-    // Adapte este array para incluir a URL final do seu frontend (Vercel/Netlify)
-    origin: ['http://localhost:5173', 'https://SEU_DOMINIO_FRONTEND.com'],
+    origin: allowedOrigins,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    credentials: true, // Permite que o Front-end envie cookies e cabeçalhos de auth
+    credentials: true,
   });
 
-  // 2. Pipes de Validação Global
-  app.useGlobalPipes(new ValidationPipe({
-    whitelist: true, // Remove propriedades que não estão no DTO
-    transform: true, // Transforma dados de entrada para os tipos DTO (ex: string para número)
-  }));
+  // 4. Inicialização de Passport (Se necessário, mas em Guards de Controller já é implícito)
 
-  // 3. Inicialização de Passport (Se necessário, mas em Guards de Controller já é implícito)
-  // Se o seu servidor for Express, você pode forçar a inicialização, mas não é estritamente necessário 
-  // para @UseGuards em nível de Controller.
+  app.useGlobalPipes(new ValidationPipe({
+    whitelist: true,
+    transform: true,
+  }));
 
   const port = process.env.PORT || 3000;
   await app.listen(port, '0.0.0.0');
+  console.log(`[Bootstrap] Servidor rodando na porta ${port}`);
+
+
 
 }
 bootstrap();
