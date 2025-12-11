@@ -315,7 +315,7 @@ export class WebhookService {
             // SUCESSO: Marca como lida
             await markReadSuccess();
 
-            const introText = `Olá! Vi que você tem interesse em ${product.name}.`;
+            const introText = `Olá! Que bom que você quer saber mais sobre o ${product.name}.`;
             await this.whatsappService.sendTextMessage(userId, introText, tenantAccessToken, phoneNumberId);
             await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: introText });
             await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
