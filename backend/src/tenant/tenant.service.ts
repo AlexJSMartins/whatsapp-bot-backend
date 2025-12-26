@@ -1,3 +1,5 @@
+// backend/src/tenant/tenant.service.ts
+
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateTenantDto } from './dto/update-tenant.dto';

@@ -7,5 +7,29 @@ export class CreateTenantDto {
 
   @IsString()
   @IsOptional()
-  phone?: string; // O '?' torna o campo opcional
+  companyName?: string;
+
+  @IsString()
+  @IsOptional()
+  phoneNumberId?: string;
+
+  @IsString()
+  @IsOptional()
+  metaAccessToken?: string;
+
+  @IsString()
+  @IsOptional()
+  metaVerifyToken?: string;
+
+  @IsString()
+  @IsOptional()
+  geminiApiKey?: string;
+
+  @IsString()
+  @IsOptional()
+  botName?: string;
+
+  @IsString()
+  @IsOptional()
+  geminiPromptTemplate?: string;
 }
