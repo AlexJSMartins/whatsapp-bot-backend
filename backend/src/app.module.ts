@@ -14,6 +14,7 @@ import { BotActionsModule } from './bot-actions/bot-actions.module';
 import { UtilsModule } from './utils/utils.module';
 import { EventsModule } from './events/events.module';
 import { ProductModule } from './product/product.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { ProductModule } from './product/product.module';
     UtilsModule,
     EventsModule,
     ProductModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],
