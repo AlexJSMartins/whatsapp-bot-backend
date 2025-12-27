@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Req } from '@nestjs/common';
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -34,4 +34,19 @@ export class UserController {
   remove(@Param('id') id: string) {
     return this.userService.remove(id);
   }
+  // NOVA ROTA: PATCH /user/change-password
+  @UseGuards(AuthGuard('jwt')) // Exige token
+  @Patch('change-password')
+  async changePassword(@Req() req, @Body() body: { currentPassword: string; newPassword: string }) {
+    // Pega o ID do usuário de dentro do Token (req.user.userId)
+    
+    const userId = req.user.userId;
+    
+    return this.userService.changePassword(
+      userId,
+      body.currentPassword,
+      body.newPassword,
+    );
+  }
 }
+

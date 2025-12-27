@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -105,5 +105,36 @@ export class UserService {
       where: { id },
     });
     return this.exclude(removedUser, ['passwordHash']);
+  }
+
+  // ---
+  // ALTERAR SENHA (CHANGE PASSWORD)
+  // ---
+  async changePassword(userId: string, currentPass: string, newPass: string) {
+    // 1. Busca o usuário com a senha atual (hash)
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado');
+    }
+
+    // 2. Verifica se a senha ATUAL bate com o banco
+    const isMatch = await bcrypt.compare(currentPass, user.passwordHash);
+    if (!isMatch) {
+      throw new UnauthorizedException('A senha atual está incorreta');
+    }
+
+    // 3. Criptografa a NOVA senha
+    const newHash = await bcrypt.hash(newPass, this.saltRounds);
+
+    // 4. Salva no banco
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: newHash },
+    });
+
+    return { message: 'Senha alterada com sucesso' };
   }
 }
