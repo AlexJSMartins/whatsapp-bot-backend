@@ -1,27 +1,39 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import * as admin from 'firebase-admin';
 import * as path from 'path';
-import { PrismaService } from 'src/prisma/prisma.service'; 
+import { PrismaService } from 'src/prisma/prisma.service';
 
 @Injectable()
 export class NotificationService implements OnModuleInit {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService) { }
 
   onModuleInit() {
-    // Inicializa o Firebase apenas se ainda não estiver ativo
-    if (!admin.apps.length) {
-      const credentialsPath = path.resolve(process.cwd(), 'firebase-credentials.json');
-      
-      // DICA DE DEBUG: Se der erro, descomente a linha abaixo para ver onde ele está procurando
-      // console.log('Procurando credenciais em:', credentialsPath);
-
-      admin.initializeApp({
-        credential: admin.credential.cert(credentialsPath),
-      });
+    // Evita inicializar duas vezes
+    if (admin.apps.length) {
+      return;
     }
+
+    let credential;
+
+    // 1. Tenta ler da Variável de Ambiente (PRODUÇÃO / RENDER)
+    if (process.env.FIREBASE_CREDENTIALS) {
+      console.log('Inicializando Firebase via Variável de Ambiente');
+      // Converte a string JSON de volta para Objeto
+      const serviceAccount = JSON.parse(process.env.FIREBASE_CREDENTIALS);
+      credential = admin.credential.cert(serviceAccount);
+    }
+    // 2. Se não tiver variável, tenta ler o arquivo (LOCALHOST)
+    else {
+      console.log('Inicializando Firebase via Arquivo Local');
+      const credentialsPath = path.resolve(process.cwd(), 'firebase-credentials.json');
+      credential = admin.credential.cert(credentialsPath);
+    }
+
+    admin.initializeApp({
+      credential: credential,
+    });
   }
 
-  // --- Função para salvar o token do celular no banco ---
   async saveToken(userId: string, token: string) {
     return this.prisma.user.update({
       where: { id: userId },
@@ -29,14 +41,12 @@ export class NotificationService implements OnModuleInit {
     });
   }
 
-  // --- Função para enviar o Push Notification ---
   async sendPushToTenant(tenantId: string, title: string, body: string) {
     try {
-      // 1. Busca usuários do tenant que têm token salvo
       const users = await this.prisma.user.findMany({
-        where: { 
-          tenantId, 
-          fcmToken: { not: null } 
+        where: {
+          tenantId,
+          fcmToken: { not: null }
         },
       });
 
@@ -44,7 +54,6 @@ export class NotificationService implements OnModuleInit {
 
       if (tokens.length === 0) return;
 
-      // 2. Envia a notificação
       await admin.messaging().sendEachForMulticast({
         tokens: tokens,
         notification: {
