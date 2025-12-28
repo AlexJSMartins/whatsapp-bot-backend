@@ -1,3 +1,5 @@
+// backend/src/user/user.controller.ts
+
 import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Req } from '@nestjs/common';
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -13,6 +15,21 @@ export class UserController {
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
     return this.userService.create(createUserDto);
+  }
+
+  // PATCH /user/change-password
+
+  @UseGuards(AuthGuard('jwt'))
+  @Patch('change-password')
+  async changePassword(@Req() req, @Body() body: any) {
+    // Blindagem: pega o ID não importa como a Strategy devolveu
+    const userId = req.user['userId'] || req.user['id'] || req.user['sub'];
+
+    return this.userService.changePassword(
+      userId,
+      body.currentPassword,
+      body.newPassword,
+    );
   }
 
   @Get()
@@ -34,19 +51,6 @@ export class UserController {
   remove(@Param('id') id: string) {
     return this.userService.remove(id);
   }
-  // NOVA ROTA: PATCH /user/change-password
-
-  @UseGuards(AuthGuard('jwt'))
-  @Patch('change-password')
-  async changePassword(@Req() req, @Body() body: any) {
-    // Blindagem: pega o ID não importa como a Strategy devolveu
-    const userId = req.user['userId'] || req.user['id'] || req.user['sub'];
-
-    return this.userService.changePassword(
-      userId,
-      body.currentPassword,
-      body.newPassword,
-    );
-  }
+  
 }
 
