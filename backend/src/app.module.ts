@@ -15,6 +15,7 @@ import { UtilsModule } from './utils/utils.module';
 import { EventsModule } from './events/events.module';
 import { ProductModule } from './product/product.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { NotificationModule } from './notification/notification.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
     EventsModule,
     ProductModule,
     DashboardModule,
+    NotificationModule
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

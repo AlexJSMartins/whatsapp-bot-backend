@@ -4,6 +4,7 @@ import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Req } fro
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { NotificationService } from 'src/notification/notification.service';
 import { AuthGuard } from '@nestjs/passport';
 
 
@@ -11,10 +12,17 @@ import { AuthGuard } from '@nestjs/passport';
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
+  private readonly notificationService: NotificationService;
 
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
     return this.userService.create(createUserDto);
+  }
+
+  @Patch('fcm-token')
+  saveToken(@Req() req, @Body() body: { token: string }) {
+    // Usa o ID do usuário logado
+    return this.notificationService.saveToken(req.user.userId, body.token);
   }
 
   // PATCH /user/change-password

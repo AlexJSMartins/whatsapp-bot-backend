@@ -55,6 +55,7 @@ model User {
   name         String
   email        String @unique
   passwordHash String
+  fcmToken     String? @map("fcm_token")
   
   tenant   Tenant @relation(fields: [tenantId], references: [id])
   tenantId String @map("tenant_id")
