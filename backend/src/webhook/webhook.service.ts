@@ -105,7 +105,9 @@ export class WebhookService {
             // Se contact.name for null, usa o número (waId) ou "Cliente"
             contact.name || contact.waId || 'Cliente',
             // Garante que o texto nunca seja null
-            userMessage.text || 'Nova mensagem recebida'
+            userMessage.text || 'Nova mensagem recebida',
+            // Dados adicionais para o app usar para abrir o chat correto
+            { contactId: contact.id, contactName: contact.name }
           );
         } catch (error) {
           console.error('Erro ao enviar push notification:', error);

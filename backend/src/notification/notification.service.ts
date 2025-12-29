@@ -41,7 +41,7 @@ export class NotificationService implements OnModuleInit {
     });
   }
 
-  async sendPushToTenant(tenantId: string, title: string, body: string) {
+  async sendPushToTenant(tenantId: string, title: string, body: string, string, dataPayload?: any) {
     try {
       const users = await this.prisma.user.findMany({
         where: {
@@ -69,7 +69,10 @@ export class NotificationService implements OnModuleInit {
         },
         data: {
           click_action: 'FLUTTER_NOTIFICATION_CLICK',
-          type: 'NEW_MESSAGE',
+          type: 'CHAT_MESSAGE',
+
+          contactId: dataPayload?.contactId || '', 
+          contactName: dataPayload?.contactName || '',
         },
       });
     } catch (error) {
