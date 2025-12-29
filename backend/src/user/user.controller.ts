@@ -11,8 +11,10 @@ import { AuthGuard } from '@nestjs/passport';
 @UseGuards(AuthGuard('jwt')) 
 @Controller('user')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
-  private readonly notificationService: NotificationService;
+  constructor(
+    private readonly userService: UserService, 
+    private readonly notificationService: NotificationService) {}
+  
 
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
