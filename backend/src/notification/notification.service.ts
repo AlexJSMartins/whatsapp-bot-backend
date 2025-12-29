@@ -41,7 +41,12 @@ export class NotificationService implements OnModuleInit {
     });
   }
 
-  async sendPushToTenant(tenantId: string, title: string, body: string, string, dataPayload?: any) {
+  async sendPushToTenant(
+    tenantId: string, 
+    title: string, 
+    body: string, 
+    dataPayload?: { contactId: string; contactName?: string }
+  ) {
     try {
       const users = await this.prisma.user.findMany({
         where: {
@@ -54,6 +59,15 @@ export class NotificationService implements OnModuleInit {
 
       if (tokens.length === 0) return;
 
+      // Prepara o objeto 'data' garantindo que tudo seja string
+      const fcmData = {
+        click_action: 'FLUTTER_NOTIFICATION_CLICK',
+        type: 'CHAT_MESSAGE',
+        // O truque está aqui: convertemos para string ou string vazia se for null
+        contactId: dataPayload?.contactId ? String(dataPayload.contactId) : '',
+        contactName: dataPayload?.contactName ? String(dataPayload.contactName) : '',
+      };
+
       await admin.messaging().sendEachForMulticast({
         tokens: tokens,
         notification: {
@@ -65,16 +79,12 @@ export class NotificationService implements OnModuleInit {
           notification: {
             channelId: 'high_importance_channel',
             sound: 'default',
+            defaultSound: true,
           },
         },
-        data: {
-          click_action: 'FLUTTER_NOTIFICATION_CLICK',
-          type: 'CHAT_MESSAGE',
-
-          contactId: dataPayload?.contactId || '', 
-          contactName: dataPayload?.contactName || '',
-        },
+        data: fcmData,
       });
+      console.log(`[PUSH] Enviado para ${tokens.length} tokens. Dados:`, fcmData);
     } catch (error) {
       console.error('Erro ao enviar notificação:', error);
     }
