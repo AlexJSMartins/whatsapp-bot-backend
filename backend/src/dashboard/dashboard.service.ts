@@ -131,36 +131,68 @@ export class DashboardService {
     const avgResponseTime = this.formatDuration(avgTimeMs);
 
    // =====================================================================
-    // 5. [NOVO] FUNIL DE RETENÇÃO REAL (Gargalos) - "Onde eles param?"
+    // 5. [ATUALIZADO] ANÁLISE DE RETENÇÃO + ATENDIMENTO HUMANO
     // =====================================================================
-    // Aqui está o valor real. Agrupamos pelo 'currentStep'.
-    // Ex: Passo 1 (100 pessoas) -> Passo 2 (50 pessoas) -> Passo 3 (10 pessoas)
     
-    const stepsRaw = await this.prisma.contact.groupBy({
+    // A. Busca contatos que estão com o BOT (Status ACTIVE) agrupados por passo
+    const botStepsRaw = await this.prisma.contact.groupBy({
       by: ['currentStep'],
       where: {
         tenantId,
-        currentStep: { not: null },
-        // Dica: Se quiser filtrar apenas contatos ativos recentemente, descomente abaixo:
-        // lastMessageAt: { gte: startDate } 
+        botStatus: 'ACTIVE', // Apenas robô ativo
+        // currentStep: { not: null }, // Se quiser ignorar nulos
       },
       _count: { id: true },
-      orderBy: { currentStep: 'asc' }, // Ordena do passo 1 para frente
+      orderBy: { currentStep: 'asc' },
     });
 
-    // Vamos calcular a % de retenção baseada no passo anterior (opcional, mas rico)
-    // Mas para o gráfico simples, apenas Label e Count bastam.
-    const retentionChart = stepsRaw.map((item, index) => {
-      // Se você tiver nomes para os passos no seu JSON de config, poderia buscar aqui.
-      // Por enquanto, usaremos "Passo X".
+    // B. Busca contatos que estão com HUMANO (Status PAUSED)
+    // Vamos considerar "Humano" como uma "etapa especial" no gráfico
+    const humanCount = await this.prisma.contact.count({
+      where: {
+        tenantId,
+        botStatus: 'PAUSED',
+      }
+    });
+
+    // C. Mapeia os passos do Bot
+    const retentionChart = botStepsRaw.map(item => {
+      const step = item.currentStep || 1; // Se nulo, assume passo 1
       return {
-        label: `Passo ${item.currentStep}`, // Eixo X
-        step: item.currentStep,
-        count: item._count.id,              // Eixo Y (Altura da barra)
-        // Cor dinâmica: Verde para o início, Vermelho para o fim (gargalo)
-        color: index === 0 ? '#4CAF50' : '#FF9800', 
+        step: step, 
+        label: `Passo ${step}`,
+        count: item._count.id,
+        isHuman: false, // Flag para o front saber pintar de outra cor
       };
     });
+
+    // D. Consolida duplicatas (caso passo null vire 1 e já exista 1)
+    const consolidatedMap = new Map<string, any>();
+    
+    retentionChart.forEach(item => {
+      const key = item.step.toString();
+      if (consolidatedMap.has(key)) {
+        consolidatedMap.get(key).count += item.count;
+      } else {
+        consolidatedMap.set(key, item);
+      }
+    });
+
+    // Converte de volta para lista
+    const finalChart = Array.from(consolidatedMap.values());
+
+    // E. Adiciona a barra de "Humano" no final (ou início, como preferir)
+    if (humanCount > 0) {
+      finalChart.push({
+        step: 999, // Um número alto para ficar no final do gráfico
+        label: 'Humano',
+        count: humanCount,
+        isHuman: true, // Flag importante
+      });
+    }
+
+    // Ordena para garantir (Passos 1, 2, 3 ... Humano)
+    finalChart.sort((a, b) => a.step - b.step);
 
     // =====================================================================
     // RETORNO ATUALIZADO
@@ -172,11 +204,14 @@ export class DashboardService {
         humanAttention,
         avgResponseTime,
       },
-      volumeChart,     // Gráfico de Linha (Volume Tempo)
+      volumeChart,
       
-      funnel: productStats, // Renomeado no Flutter para 'Produtos Populares'
+      // CORREÇÃO AQUI:
+      // Você chamou de 'productStats' lá em cima no Item 3.
+      // Então aqui deve ser 'productStats' também.
+      funnel: productStats, 
       
-      retention: retentionChart, // [NOVO] O Funil de Vendas Real (Passo a Passo)
+      retentionChart: finalChart, 
     };
   }
 
