@@ -1,3 +1,4 @@
+// backend/src/dashboard/dashboard.controller.ts
 import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { DashboardService } from './dashboard.service';
 import { AuthGuard } from '@nestjs/passport';
@@ -10,7 +11,7 @@ export class DashboardController {
 
   @Get('summary')
   async getSummary(@Req() req, @Query('days') days?: string) {
-    // Pega o Tenant ID do usuário logado (assumindo que seu JWT Strategy coloca o user no req)
+    // Pega o Tenant ID do usuário logado 
     const tenantId = req.user.tenantId; 
     
     const daysNumber = days ? parseInt(days) : 7;

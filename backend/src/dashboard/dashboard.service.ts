@@ -51,70 +51,54 @@ export class DashboardService {
       msg,
     }));
 
-    // =====================================================================
-    // 3. FUNIL DE VENDAS (DINÂMICO) - Volume por Produto Ativo
-    // =====================================================================
     
-    // Passo A: Conta quantos contatos estão em cada produto (currentProductId)
-    const funnelRaw = await this.prisma.contact.groupBy({
+    
+    // =====================================================================
+    // 3. DISTRIBUIÇÃO POR PRODUTO (Pie Chart) - "Qual produto é mais popular?"
+    // =====================================================================
+    // Mantive essa lógica pois ela é útil para saber QUAL produto atrai mais,
+    // mas renomeamos para 'productStats' para não confundir com o funil de etapas.
+    
+    const productsRaw = await this.prisma.contact.groupBy({
       by: ['currentProductId'],
       where: {
         tenantId,
-        currentProductId: { not: null }, // Pega só quem está em algum funil
-        // Opcional: Se quiser pegar só quem mexeu recentemente
-        // lastMessageAt: { gte: startDate, lte: endDate } 
+        currentProductId: { not: null },
       },
-      _count: {
-        id: true,
-      },
-      orderBy: {
-        _count: {
-          id: 'desc', // Ordena do mais popular para o menos popular
-        }
-      },
-      take: 5 // Pega apenas os top 5 funis para não quebrar o gráfico
+      _count: { id: true },
+      orderBy: { _count: { id: 'desc' } },
+      take: 5 
     });
 
-    // Passo B: Busca os nomes dos produtos no banco (pois o Raw só tem o ID)
-    // Extrai os IDs encontrados no passo anterior
-    const productIds = funnelRaw.map(f => f.currentProductId).filter(id => id !== null) as string[];
+    const productIds = productsRaw.map(f => f.currentProductId).filter(id => id !== null) as string[];
 
     const products = await this.prisma.product.findMany({
-      where: {
-        id: { in: productIds },
-        tenantId,
-      },
+      where: { id: { in: productIds }, tenantId },
       select: { id: true, name: true }
     });
 
-    // Passo C: Paleta de cores para o gráfico (cíclica)
     const colors = ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444'];
 
-    // Passo D: Monta o objeto final misturando a contagem com o nome
-    const funnelStats = funnelRaw.map((item, index) => {
-      // Acha o nome do produto correspondente ao ID
+    const productStats = productsRaw.map((item, index) => {
       const prod = products.find(p => p.id === item.currentProductId);
-      
       return {
-        name: prod ? prod.name : 'Funil Desconhecido', // Nome do Produto
-        count: item._count.id,                          // Quantidade de pessoas nele
-        color: colors[index % colors.length],           // Pega uma cor da lista
+        name: prod ? prod.name : 'Outros',
+        count: item._count.id,
+        color: colors[index % colors.length],
       };
     });
-
     // =====================================================================
-    // 4. NOVO: CÁLCULO REAL DO TEMPO DE RESPOSTA
+    // 4. CÁLCULO REAL DO TEMPO DE RESPOSTA
     // =====================================================================
     
-    // Buscamos apenas os campos necessários (role e timestamp) para ser leve
     const messages = await this.prisma.message.findMany({
       where: {
         contact: { tenantId },
         timestamp: { gte: startDate, lte: endDate },
       },
       orderBy: [
-        { contactId: 'asc' }, // Agrupa por contato
-        { timestamp: 'asc' }  // Ordena por tempo
+        { contactId: 'asc' },
+        { timestamp: 'asc' } 
       ],
       select: {
         role: true,
@@ -126,20 +110,16 @@ export class DashboardService {
     let totalTimeMs = 0;
     let interactionsCount = 0;
 
-    // Percorre as mensagens para achar pares: USER -> MODEL
     for (let i = 0; i < messages.length - 1; i++) {
       const currentMsg = messages[i];
       const nextMsg = messages[i + 1];
 
-      // Verifica se são do mesmo contato e se a sequência é Usuario -> Bot
       if (currentMsg.contactId === nextMsg.contactId && 
           currentMsg.role === 'USER' && 
           nextMsg.role === 'MODEL') {
         
         const diff = nextMsg.timestamp.getTime() - currentMsg.timestamp.getTime();
 
-        // Filtro de Sanidade: Se demorou mais de 2 horas, consideramos que o fluxo parou e voltou depois.
-        // Não queremos estragar a média com conversas retomadas dias depois.
         if (diff < 2 * 60 * 60 * 1000) { 
           totalTimeMs += diff;
           interactionsCount++;
@@ -150,19 +130,57 @@ export class DashboardService {
     const avgTimeMs = interactionsCount > 0 ? totalTimeMs / interactionsCount : 0;
     const avgResponseTime = this.formatDuration(avgTimeMs);
 
+   // =====================================================================
+    // 5. [NOVO] FUNIL DE RETENÇÃO REAL (Gargalos) - "Onde eles param?"
+    // =====================================================================
+    // Aqui está o valor real. Agrupamos pelo 'currentStep'.
+    // Ex: Passo 1 (100 pessoas) -> Passo 2 (50 pessoas) -> Passo 3 (10 pessoas)
+    
+    const stepsRaw = await this.prisma.contact.groupBy({
+      by: ['currentStep'],
+      where: {
+        tenantId,
+        currentStep: { not: null },
+        // Dica: Se quiser filtrar apenas contatos ativos recentemente, descomente abaixo:
+        // lastMessageAt: { gte: startDate } 
+      },
+      _count: { id: true },
+      orderBy: { currentStep: 'asc' }, // Ordena do passo 1 para frente
+    });
+
+    // Vamos calcular a % de retenção baseada no passo anterior (opcional, mas rico)
+    // Mas para o gráfico simples, apenas Label e Count bastam.
+    const retentionChart = stepsRaw.map((item, index) => {
+      // Se você tiver nomes para os passos no seu JSON de config, poderia buscar aqui.
+      // Por enquanto, usaremos "Passo X".
+      return {
+        label: `Passo ${item.currentStep}`, // Eixo X
+        step: item.currentStep,
+        count: item._count.id,              // Eixo Y (Altura da barra)
+        // Cor dinâmica: Verde para o início, Vermelho para o fim (gargalo)
+        color: index === 0 ? '#4CAF50' : '#FF9800', 
+      };
+    });
+
+    // =====================================================================
+    // RETORNO ATUALIZADO
+    // =====================================================================
     return {
       stats: {
         totalContacts,
         activeLeads,
         humanAttention,
-        avgResponseTime, // Agora envia o valor real!
+        avgResponseTime,
       },
-      volumeChart,
-      funnelStats,
+      volumeChart,     // Gráfico de Linha (Volume Tempo)
+      
+      funnel: productStats, // Renomeado no Flutter para 'Produtos Populares'
+      
+      retention: retentionChart, // [NOVO] O Funil de Vendas Real (Passo a Passo)
     };
   }
 
-  // --- Função Auxiliar para formatar o tempo ---
+  // --- Função Auxiliar ---
   private formatDuration(ms: number): string {
     if (ms === 0) return '0s';
     
