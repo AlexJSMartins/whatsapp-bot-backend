@@ -42,6 +42,7 @@ export class ContactController {
   remove(@Param('id') id: string) {
     return this.contactService.remove(id);
   }
+  
 
   @Patch(':id/tags')
   async updateTags(
