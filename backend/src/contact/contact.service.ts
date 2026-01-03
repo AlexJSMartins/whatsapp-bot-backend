@@ -38,6 +38,7 @@ export class ContactService {
           tenant: {
             connect: { id: tenantId },
           },
+          tags: [], // Inicializa com array vazio de tags
         },
       });
     } catch (error: any) {
@@ -83,6 +84,42 @@ export class ContactService {
   }
 
   // ---
+  // FUNÇÃO NOVA: GERENCIAR TAGS (Adicionar ou Remover)
+  // ---
+  async manageTag(contactId: string, tag: string, action: 'add' | 'remove') {
+    // 1. Busca o contato atual para ver as tags existentes
+    const contact = await this.prisma.contact.findUnique({
+      where: { id: contactId },
+      select: { tags: true } // Seleciona apenas as tags para ser mais leve
+    });
+
+    if (!contact) {
+      throw new NotFoundException('Contato não encontrado para atualização de tags.');
+    }
+
+    let updatedTags = contact.tags || [];
+
+    // 2. Aplica a lógica (Adicionar ou Remover)
+    if (action === 'add') {
+      // Só adiciona se a tag não existir (evita duplicatas)
+      if (!updatedTags.includes(tag)) {
+        updatedTags.push(tag);
+      }
+    } else if (action === 'remove') {
+      // Filtra a lista removendo a tag solicitada
+      updatedTags = updatedTags.filter((t) => t !== tag);
+    }
+
+    // 3. Salva a nova lista no banco
+    return this.prisma.contact.update({
+      where: { id: contactId },
+      data: {
+        tags: updatedTags, 
+      },
+    });
+  }
+
+  // ---
   // MÉTODOS CRUD PADRÃO
   // ---
 
@@ -90,12 +127,11 @@ export class ContactService {
   return this.prisma.contact.findUnique({
     where: { id },
     include: { 
-      // ISSO É O QUE FALTA: Pedir para o banco trazer as mensagens junto
+    
       messages: {
         orderBy: { timestamp: 'asc' } // Ordena da mais antiga para a mais recente
       },
-      // Se você tiver tags, pode incluir também:
-      // tags: true 
+      
     }, 
   });
 }

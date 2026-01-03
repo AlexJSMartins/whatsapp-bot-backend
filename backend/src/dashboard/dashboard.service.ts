@@ -206,9 +206,7 @@ export class DashboardService {
       },
       volumeChart,
       
-      // CORREÇÃO AQUI:
-      // Você chamou de 'productStats' lá em cima no Item 3.
-      // Então aqui deve ser 'productStats' também.
+      
       funnel: productStats, 
       
       retentionChart: finalChart, 
