@@ -1,40 +1,42 @@
 // backend/src/webhook/webhook.service.ts
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { GeminiService } from 'src/utils/gemini/gemini.service';
 import { StorageService } from 'src/utils/storage/storage.service';
 import { WhatsappService } from 'src/utils/whatsapp/whatsapp.service';
 import { MessagePart } from 'src/utils/bot.types';
-import { Contact, Product, Tenant, Message } from '@prisma/client';
+import { Contact, Message, Tenant } from '@prisma/client';
 import { Content } from '@google/generative-ai';
 import { EventsGateway } from 'src/events/events.gateway';
 import { NotificationService } from 'src/notification/notification.service';
-import { Express } from 'express'; // Para o mock do Multer
+import { Express } from 'express';
 import axios from 'axios';
 
 // =======================================================
 // TIPOS E INTERFACES
 // =======================================================
-type TenantConfig = Tenant;
+// Estendemos o Tenant para incluir temporariamente os tokens da sessão durante o processamento
+type TenantConfig = Tenant & {
+  phoneNumberId?: string;
+  metaAccessToken?: string;
+  metaVerifyToken?: string;
+};
+
 type ConversationState = Contact & { messages?: Message[] };
 
-// Interface para o Buffer em memória
 interface BufferedMessage {
   timer: NodeJS.Timeout;
-  accumulatedText: string; // Texto de todas as mensagens juntas
-  latestUserMessage: MessagePart; // A última mensagem (para ter metadados)
-  latestSavedMessage: Message; // A última salva no banco
-  triggerFunnelNow: boolean; // Se alguma msg do lote ativou gatilho
+  accumulatedText: string;
+  latestUserMessage: MessagePart;
+  latestSavedMessage: Message;
+  triggerFunnelNow: boolean;
   latestWamid: string;
 }
 
 @Injectable()
 export class WebhookService {
-  // Mapa para guardar os buffers de cada conversa (tenantId_waId -> Buffer)
   private messageBuffers = new Map<string, BufferedMessage>();
-
-  // Tempo de espera para juntar mensagens (em milissegundos)
-  private readonly BUFFER_DELAY_MS = 10000; // 10 segundos
+  private readonly BUFFER_DELAY_MS = 10000;
 
   constructor(
     private prisma: PrismaService,
@@ -53,14 +55,13 @@ export class WebhookService {
 
     try {
       const change = body.entry[0].changes[0];
-      if (change.field !== 'messages' || !change.value.messages) return;
-
-      const message = change.value.messages[0];
+      const messageData = change.value.messages?.[0]; // Ajustei nome para clareza
       const phoneNumberId = change.value.metadata.phone_number_id;
-      if (!phoneNumberId) return;
 
-      const from = message.from;
-      const wamid = message.id;
+      if (!messageData || !phoneNumberId) return;
+
+      const from = messageData.from;
+      const wamid = messageData.id;
 
       // 1. IDEMPOTÊNCIA
       if (!wamid) return;
@@ -68,13 +69,30 @@ export class WebhookService {
       if (alreadyProcessed) return;
       await this.prisma.processedMessage.create({ data: { wamid } });
 
-      // 2. BUSCA TENANT
-      const tenantConfig = await this.prisma.tenant.findUnique({ where: { phoneNumberId } });
-      if (!tenantConfig) return;
+      // 2. BUSCA A SESSÃO E O TENANT VINCULADO (A MUDANÇA ESTÁ AQUI)
+      // Buscamos na tabela de SESSÕES primeiro
+      const session = await this.prisma.whatsappSession.findUnique({
+        where: { phoneNumberId },
+        include: { tenant: true } // Traz o Tenant junto
+      });
+
+      // Se não achou sessão ou a sessão não tem Tenant (Bot) configurado, ignora
+      if (!session || !session.tenant) {
+        console.log(`[Webhook] Mensagem recebida para PhoneID ${phoneNumberId}, mas sem Tenant configurado.`);
+        return;
+      }
+
+      const tenantData = session.tenant;
+      
+      // Injeta os tokens da sessão no objeto do tenant para compatibilidade
+      const tenantConfig: TenantConfig = {
+        ...tenantData,
+        phoneNumberId: session.phoneNumberId,
+        metaAccessToken: session.accessToken,
+        metaVerifyToken: session.verifyToken ?? undefined
+      };
 
       const bufferKey = `${tenantConfig.id}_${from}`;
-
-
 
       // 3. CONTATO
       const contactData = change.value.contacts?.[0];
@@ -92,21 +110,18 @@ export class WebhookService {
         },
       });
 
-      // 4. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE (PARA APARECER NO PAINEL)
-      const userMessage = await this.handleIncomingMessageContent(message, tenantConfig, contact.id);
+      // 4. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE
+      const userMessage = await this.handleIncomingMessageContent(messageData, tenantConfig, contact.id);
 
       if (userMessage) {
-        // SALVA NO BANCO AGORA!
+        // SALVA NO BANCO
         const savedMsg = await this.saveMessage(contact.id, 'USER', userMessage, wamid);
 
         try {
           await this.notificationService.sendPushToTenant(
-            tenantConfig.id,     // ID do Tenant
-            // Se contact.name for null, usa o número (waId) ou "Cliente"
+            tenantConfig.id,
             contact.name || contact.waId || 'Cliente',
-            // Garante que o texto nunca seja null
             userMessage.text || 'Nova mensagem recebida',
-            // Dados adicionais para o app usar para abrir o chat correto
             { 
               contactId: contact.id, 
               contactName: contact.name || ''
@@ -116,28 +131,25 @@ export class WebhookService {
           console.error('Erro ao enviar push notification:', error);
         }
 
-        // Se o bot estiver pausado, paramos aqui (mensagem salva, painel atualizado)
         if (contact.botStatus === 'PAUSED') return;
 
-        // 5. LÓGICA DE BUFFER (ACUMULAR TEXTO PARA INTELIGÊNCIA)
+        // 5. LÓGICA DE BUFFER
         let triggerNow = false;
-        if (message.type === 'interactive') triggerNow = true;
+        if (messageData.type === 'interactive') triggerNow = true;
 
         if (this.messageBuffers.has(bufferKey)) {
           const buffer = this.messageBuffers.get(bufferKey)!;
           clearTimeout(buffer.timer);
 
-          // Acumula texto
           const newText = userMessage.type === 'text' ? userMessage.text : ` [${userMessage.type}] `;
           buffer.accumulatedText += ` ${newText}`;
-          buffer.latestUserMessage = userMessage; // Atualiza contexto
-          buffer.latestWamid = wamid; // Atualiza o ID para marcar como lido depois
+          buffer.latestUserMessage = userMessage;
+          buffer.latestWamid = wamid;
           if (triggerNow) buffer.triggerFunnelNow = true;
 
           buffer.timer = setTimeout(() => this.flushBuffer(bufferKey, tenantConfig, contact), this.BUFFER_DELAY_MS);
 
         } else {
-          // Novo Buffer
           const timer = setTimeout(() => this.flushBuffer(bufferKey, tenantConfig, contact), this.BUFFER_DELAY_MS);
           this.messageBuffers.set(bufferKey, {
             timer,
@@ -145,7 +157,7 @@ export class WebhookService {
             latestUserMessage: userMessage,
             latestSavedMessage: savedMsg,
             triggerFunnelNow: triggerNow,
-            latestWamid: wamid // Guarda o ID desta mensagem
+            latestWamid: wamid
           });
         }
       }
@@ -163,22 +175,19 @@ export class WebhookService {
 
     const aggregatedMessage = { ...bufferData.latestUserMessage, text: bufferData.accumulatedText.trim() };
 
-    // Passamos o latestWamid para o processMessage
     await this.processMessage(
       tenantConfig,
       contact,
       aggregatedMessage,
       bufferData.latestSavedMessage,
       bufferData.triggerFunnelNow,
-      bufferData.latestWamid // <--- NOVO ARGUMENTO
+      bufferData.latestWamid
     );
   }
 
   // =================================================================
   // MÉTODO PRIVADO: handleIncomingMessageContent
-  // (Lida com o download de mídias e processamento das mensagens)
   // =================================================================
-
   private async handleIncomingMessageContent(
     message: any,
     tenantConfig: TenantConfig,
@@ -187,12 +196,10 @@ export class WebhookService {
 
     const msgType = message.type;
 
-    // A. Texto
     if (msgType === 'text') {
       return { type: 'text', text: message.text.body };
     }
 
-    // B. Interativos (Botões/Listas)
     if (msgType === 'interactive') {
       if (message.interactive.type === 'list_reply') {
         return { type: 'text', text: message.interactive.list_reply.title };
@@ -203,7 +210,6 @@ export class WebhookService {
       return null;
     }
 
-    // C. Mídias (Audio, Imagem, Video, Documento)
     const mediaTypes = ['audio', 'image', 'video', 'document', 'sticker'];
 
     if (mediaTypes.includes(msgType)) {
@@ -218,25 +224,21 @@ export class WebhookService {
       let base64Data = '';
 
       try {
-        // 1. Pega URL da Meta
+        // Usa o token injetado da sessão
         const mediaInfo = await this.whatsappService.getMediaUrl(
           mediaId,
-          tenantConfig.metaAccessToken!
+          tenantConfig.metaAccessToken! 
         );
         mimeType = mediaInfo.mimeType || mimeType;
 
-        // 2. Baixa o arquivo (Buffer)
         const fileBuffer = await this.whatsappService.downloadMedia(
           mediaInfo.url,
           tenantConfig.metaAccessToken!
         );
 
-        // 3. Prepara para upload no HostGator
         const ext = mimeType.split('/')[1]?.split(';')[0] || 'bin';
         const fileName = `${contactId}-${Date.now()}-received.${ext}`;
 
-        // Se for áudio, guardamos base64 (opcional para IA futura)
-        // Se for imagem, também pode ser útil para IA Multimodal
         if (msgType === 'audio' || msgType === 'image') {
           base64Data = fileBuffer.toString('base64');
         }
@@ -250,7 +252,6 @@ export class WebhookService {
           buffer: fileBuffer
         } as Express.Multer.File;
 
-        // 4. Upload FTP
         publicUrl = await this.storageService.uploadFileToHostGator(mockFile);
         console.log(`[MEDIA] Salvo no FTP: ${publicUrl}`);
 
@@ -263,7 +264,7 @@ export class WebhookService {
         text: `[${msgType} recebido]`,
         mediaUrl: publicUrl,
         mimeType: mimeType,
-        rawData: base64Data || undefined // Aqui vai o Base64 para o Gemini
+        rawData: base64Data || undefined 
       };
     }
 
@@ -272,23 +273,23 @@ export class WebhookService {
 
   // =================================================================
   // MÉTODO PRIVADO: processMessage
-  // (O "Cérebro" do Bot)
   // =================================================================
   private async processMessage(
     tenantConfig: TenantConfig,
     conversationState: ConversationState,
-    userMessage: MessagePart,      // <-- O objeto ORIGINAL com rawData e texto acumulado
-    savedUserMessage: Message,     // <-- O objeto SALVO com o ID
+    userMessage: MessagePart,
+    savedUserMessage: Message,
     triggerFunnelNow: boolean,
     wamidToMarkRead: string
   ) {
     const userId = conversationState.waId;
     const conversationId = conversationState.id;
+    
+    // Usa os dados da sessão injetados
     const phoneNumberId = tenantConfig.phoneNumberId!;
     const tenantAccessToken = tenantConfig.metaAccessToken!;
     const geminiApiKey = tenantConfig.geminiApiKey;
 
-    // Helper para marcar lido
     const markReadSuccess = async () => {
       await this.whatsappService.markMessageAsRead(wamidToMarkRead, tenantAccessToken, phoneNumberId);
     };
@@ -298,7 +299,6 @@ export class WebhookService {
       let product = tenantProducts.find(p => p.id === conversationState.currentProductId);
       let actionTaken = false;
 
-      // PASSO 1 & 1.5: Identificação de Produto
       if (!product) {
         product = this.findProductByKeywords(userMessage.text, tenantProducts);
         if (!product) product = this.findProductByKeywords(userMessage.text, tenantProducts);
@@ -310,17 +310,13 @@ export class WebhookService {
         }
       }
 
-      // PASSO 2: GATILHOS
       const triggeredFunnels = product?.triggeredFunnels as any[];
       if (!actionTaken && triggeredFunnels) {
         for (const trigger of triggeredFunnels) {
           const isMatch = trigger.trigger_keywords?.some((kw: string) => kw && userMessage.text.toLowerCase().includes(kw.toLowerCase()));
           if (isMatch) {
             console.log(`[${conversationId}] Gatilho acionado: ${trigger.name}`);
-
-            // SUCESSO: Marca como lida ANTES de enviar a resposta
             await markReadSuccess();
-
             if (trigger.funnel) await this.executeFunnel(userId, conversationId, trigger.funnel, conversationState, tenantAccessToken, phoneNumberId);
             actionTaken = true;
             break;
@@ -328,15 +324,11 @@ export class WebhookService {
         }
       }
 
-      // PASSO 3: FUNIL PRINCIPAL
       if (!actionTaken && product && conversationState.status === 'IN_FUNNEL' && !conversationState.mainFunnelExecuted) {
         const salesFunnel = product.salesFunnel as any[];
         if (salesFunnel && salesFunnel.length > 0) {
-          // SUCESSO: Marca como lida
           await markReadSuccess();
-
-          const introText = `Olá! Que bom que você se interessou pelo ${product.name}. 
-Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
+          const introText = `Olá! Que bom que você se interessou pelo ${product.name}. \nPode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
           await this.whatsappService.sendTextMessage(userId, introText, tenantAccessToken, phoneNumberId);
           await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: introText });
           await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
@@ -346,7 +338,6 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
         }
       }
 
-      // PASSO 4: GEMINI (FALLBACK)
       if (!actionTaken) {
         if (!geminiApiKey) {
           console.log("Sem chave Gemini. Mensagem permanecerá NÃO LIDA.");
@@ -356,7 +347,6 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
         let botResponseText: string | null = null;
 
         try {
-          // Prepara o contexto e a mensagem (USANDO SEU CÓDIGO)
           const historyForGemini: Content[] = (conversationState.messages || []).map((msg: Message) => ({
             role: msg.role === 'USER' ? 'user' : 'model',
             parts: [{ text: msg.body }],
@@ -376,49 +366,38 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
             rawData: userMessage.rawData || undefined,
           };
 
-          // 4.2: Tenta a chamada
           botResponseText = await this.geminiService.getGeminiResponse(
             finalSystemPrompt,
             historyForGemini,
             geminiMessage,
             geminiApiKey,
           );
-          const history = (conversationState.messages || []).map(m => ({ role: m.role === 'USER' ? 'user' : 'model', parts: [{ text: m.body }] }));
-          const prompt = tenantConfig.geminiPromptTemplate?.replace('${botName}', tenantConfig.botName || 'Bot') || 'Ajude o cliente.';
-
-          botResponseText = await this.geminiService.getGeminiResponse(prompt, history, userMessage, geminiApiKey);
 
         } catch (error) {
-          // 4.3: SE FALHAR (503, etc.), captura o erro e ZERA a resposta
-          console.error(`[${conversationId}] ❌ ERRO FATAL NO GEMINI. Resposta bloqueada para o cliente.`, error);
+          console.error(`[${conversationId}] ❌ ERRO FATAL NO GEMINI.`, error);
           botResponseText = null;
         }
 
-        // --- BLOCO DE RESPOSTA FINAL (SÓ EXECUTA SE botResponseText TIVER CONTEÚDO) ---
         if (botResponseText) {
           await markReadSuccess();
           await this.whatsappService.sendTextMessage(userId, botResponseText, tenantAccessToken, phoneNumberId);
           await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: botResponseText });
 
-          // Marca TODAS as mensagens pendentes desse usuário como respondidas
           await this.prisma.message.updateMany({
             where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
             data: { status: 'respondido' }
           });
         }
-        // Se botResponseText for null (erro), ele simplesmente não faz nada.
       }
 
     } catch (error) {
-      // Este catch é o catch geral do processMessage (menos provável de ser atingido agora)
       console.error(`Erro no processMessage:`, error);
     }
   }
-  // =================================================================
-  // MÉTODOS AUXILIARES
-  // =================================================================
 
-
+  // =================================================================
+  // MÉTODOS AUXILIARES (Funil, Save, etc)
+  // =================================================================
 
   private async executeFunnel(userId: string, conversationId: string, steps: any[], conversationState: any, tenantAccessToken: string, phoneNumberId: string) {
     console.log(`[${conversationId}] Executando funil...`);
@@ -434,9 +413,7 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
       let messagePayload: MessagePart;
 
       try {
-        // --- 1. NORMALIZAÇÃO DA URL ---
         const mediaUrl = step.content || step.audio_url || step.video_url || step.image_url;
-
         let action = 'digitando';
         let baseDelay = 2500;
 
@@ -454,7 +431,6 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
           setTimeout(resolve, Math.max(step.delayBefore || baseDelay, 1500)),
         );
 
-        // --- FUNÇÃO AUXILIAR PARA DOWNLOAD E UPLOAD ---
         const processMediaUpload = async (url: string, filename: string) => {
           console.log(`[FUNIL] Baixando mídia para upload: ${url}`);
           const response = await axios.get(url, { responseType: 'arraybuffer' });
@@ -466,11 +442,8 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
             mimetype: response.headers['content-type'],
             size: buffer.length
           };
-          // Faz o upload (Se for áudio converte, se for imagem só sobe)
           return await this.whatsappService.uploadMediaToMeta(mockFile, phoneNumberId, tenantAccessToken);
         };
-
-        // --- 2. LÓGICA DE ENVIO ---
 
         if (step.type === 'audio' && mediaUrl) {
           try {
@@ -486,7 +459,6 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
         } else if (step.type === 'image' && mediaUrl) {
           const caption = replacePlaceholders(step.caption || '');
           try {
-            // Tenta enviar por ID (Mais estável)
             const mediaId = await processMediaUpload(mediaUrl, 'image_funnel.jpg');
             await this.whatsappService.sendImageMessageById(userId, mediaId, caption, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'image', text: caption || `[Imagem]`, mediaUrl: mediaUrl };
@@ -521,7 +493,6 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
           }
 
         } else {
-          // TEXTO
           const content = step.text_fallback || step.content;
           if (!content) continue;
 
@@ -530,7 +501,6 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
           messagePayload = { type: 'text', text: processedContent };
         }
 
-        // Salva e atualiza
         await this.saveMessage(conversationId, 'MODEL', messagePayload!);
         await this.prisma.contact.update({
           where: { id: conversationId },
@@ -578,7 +548,6 @@ Pode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
         }
       });
 
-      // Notifica o front-end em tempo real
       this.eventsGateway.emitNewMessage(contactId, newMessage);
 
       if (role === 'USER') {

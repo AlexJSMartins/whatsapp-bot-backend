@@ -16,6 +16,7 @@ import { EventsModule } from './events/events.module';
 import { ProductModule } from './product/product.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { NotificationModule } from './notification/notification.module';
+import { WhatsappSessionModule } from './whatsapp-session/whatsapp-session.module';
 
 @Module({
   imports: [
@@ -34,7 +35,8 @@ import { NotificationModule } from './notification/notification.module';
     EventsModule,
     ProductModule,
     DashboardModule,
-    NotificationModule
+    NotificationModule,
+    WhatsappSessionModule
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

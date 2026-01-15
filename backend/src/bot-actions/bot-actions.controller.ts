@@ -7,7 +7,8 @@ import {
   Param,
   UseGuards, // 1. Para segurança
   UseInterceptors, // 2. Para upload de arquivos
-  UploadedFile, // 3. Para upload de arquivos
+  UploadedFile,
+  Req, // 3. Para upload de arquivos
 } from '@nestjs/common';
 import { BotActionsService } from './bot-actions.service';
 import { AuthGuard } from '@nestjs/passport'; // 4. Nosso Guardião JWT
@@ -28,8 +29,10 @@ export class BotActionsController {
   }
 
  @Get('contacts')
-  findAllContacts() {
-    return this.botActionsService.findAllContacts();
+  findAll(@Req() req) {
+    // Pega o tenantId do usuário logado (vem do JWT)
+    const tenantId = req.user.tenantId; 
+    return this.botActionsService.findAllContacts(tenantId);
   }
  
 

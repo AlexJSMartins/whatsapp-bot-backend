@@ -2,12 +2,16 @@
 import { Controller, Post, Body, UseGuards, Request, Get } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { SignUpDto } from './dto/signup.dto';
-import { AuthGuard } from '@nestjs/passport'; // Importe o AuthGuard
+import { AuthGuard } from '@nestjs/passport';
 import { LoginDto } from './dto/login.dto';
+import { WhatsappAuthService } from './whatsapp-auth.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly whatsappAuthService: WhatsappAuthService
+  ) {}
 
   // ---
   // ROTA DE CADASTRO (PÚBLICA)
@@ -18,22 +22,40 @@ export class AuthController {
   }
 
   // ---
-  // ROTA DE LOGIN (PÚBLICA, MAS USA O "GUARD" LOCAL)
+  // ROTA DE LOGIN (PÚBLICA)
   // ---
-  @UseGuards(AuthGuard('local')) // Ativa a 'LocalStrategy'
+  @UseGuards(AuthGuard('local'))
   @Post('login')
   async login(@Request() req, @Body() loginDto: LoginDto) {
-    // req.user foi injetado pela LocalStrategy
     return this.authService.login(req.user); 
   }
 
   // ---
-  // ROTA DE TESTE (PROTEGIDA POR JWT)
+  // ROTA DE PERFIL (PROTEGIDA)
   // ---
-  @UseGuards(AuthGuard('jwt')) // Ativa a 'JwtStrategy'
+  @UseGuards(AuthGuard('jwt'))
   @Get('profile')
   getProfile(@Request() req) {
-    // req.user foi injetado pela JwtStrategy (o payload do token)
     return req.user;
+  }
+
+  // ---
+  // CONEXÃO COM WHATSAPP (A CORREÇÃO ESTÁ AQUI)
+  // ---
+  @UseGuards(AuthGuard('jwt')) 
+  @Post('whatsapp/callback')
+  async connectWhatsapp(@Body() body: any, @Request() req) {
+    
+    // Log para confirmar que os dados chegaram
+    console.log('📦 [Controller] Payload recebido do Frontend:', body);
+
+    // O Frontend envia: code, redirect_uri, waba_id, phone_id
+    // Precisamos repassar EXATAMENTE isso para o serviço
+    return this.whatsappAuthService.handleFacebookCallback(
+        body.code,
+        body.redirect_uri, // ⚠️ Frontend manda com underline
+        body.waba_id,      // ⚠️ Repassa o ID da WABA
+        body.phone_id      // ⚠️ Repassa o ID do Telefone
+    );
   }
 }

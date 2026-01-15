@@ -9,7 +9,7 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// 3. ENUMs (Tipos customizados usados no código)
+// 3. ENUMs
 enum MessageRole {
   USER
   MODEL
@@ -21,93 +21,116 @@ enum BotStatus {
 }
 
 // ===============================================
-// MODELOS PRINCIPAIS
+// MODELOS DE INFRAESTRUTURA (CONEXÃO WHATSAPP)
 // ===============================================
 
-// Modelo 'Tenant' (Empresa)
+model WhatsappSession {
+  id            String   @id @default(uuid())
+  phoneNumberId String   @unique @map("phone_number_id")
+  wabaId        String   @map("waba_id")
+  accessToken   String   @map("access_token")
+  verifyToken   String?  @map("verify_token")
+  name          String?  // Nome que vem do Facebook (ex: "Loja do João")
+  status        String   @default("CONNECTED") 
+  
+  tenant        Tenant?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("whatsapp_sessions")
+}
+
+// ===============================================
+// MODELOS DE NEGÓCIO (SAAS)
+// ===============================================
+
 model Tenant {
-  id    String @id @default(uuid())
-  name  String 
+  id                   String  @id @default(uuid())
+  
+  // --- MUDANÇA AQUI: Nomes ---
+  name                 String  // Nome Público (ex: "Atendimento Loja")
+  internalName         String? @map("internal_name") // NOVO: Nome Interno (ex: "Bot Promoção Natal")
+  
+  companyName          String? @map("company_name")
 
-  // --- Campos de Configuração do Bot ---
-  metaAccessToken       String?  @map("meta_access_token")
-  metaVerifyToken       String?  @map("meta_verify_token")
-  geminiApiKey          String?  @map("gemini_api_key")
-  phoneNumberId         String?  @unique @map("phone_number_id")
-  botName               String?  @map("bot_name")
-  companyName           String?  @map("company_name")
-  salesPageUrl          String?  @map("sales_page_url")
-  geminiPromptTemplate  String?  @db.Text 
-  // --------------------------------------------------------
+  // --- Configurações de IA e Vendas ---
+  geminiApiKey         String? @map("gemini_api_key")
+  botName              String? @map("bot_name")
+  geminiPromptTemplate String? @db.Text
+  salesPageUrl         String? @map("sales_page_url")
 
-  users     User[]    
-  products  Product[] 
-  contacts  Contact[] 
+  // --- Vínculo com a Conexão do WhatsApp ---
+  whatsappSessionId    String?          @unique @map("whatsapp_session_id")
+  whatsappSession      WhatsappSession? @relation(fields: [whatsappSessionId], references: [id])
+
+  users    User[]
+  products Product[]
+  contacts Contact[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   @@map("tenants")
 }
 
-// Modelo 'User' (Usuário do Painel)
 model User {
-  id           String @id @default(uuid())
+  id           String  @id @default(uuid())
   name         String
-  email        String @unique
+  email        String  @unique
   passwordHash String
   fcmToken     String? @map("fcm_token")
-  
+
   tenant   Tenant @relation(fields: [tenantId], references: [id])
   tenantId String @map("tenant_id")
-  
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   @@map("users")
 }
 
-// Modelo 'Product' (Funis de Venda)
 model Product {
-  id    String @id @default(uuid())
-  name  String 
-  
-  description     String?   @db.Text
-  checkoutUrl     String?   @map("checkout_url")
-  benefits        String[]  @default([])
-  keywords        String[]  @default([])
-  
-  salesFunnel       Json?   @map("sales_funnel")
-  triggeredFunnels  Json?   @map("triggered_funnels")
+  id          String   @id @default(uuid())
+  name        String
+  description String?  @db.Text
+  checkoutUrl String?  @map("checkout_url")
+  benefits    String[] @default([])
+  keywords    String[] @default([])
+
+  // O campo triggeredFunnels é JSON.
+  // No código, ele deve salvar: [{ "name": "Nome Interno Gatilho", "keywords": [...], "funnel": [...] }]
+  salesFunnel      Json? @map("sales_funnel")
+  triggeredFunnels Json? @map("triggered_funnels")
 
   tenant   Tenant @relation(fields: [tenantId], references: [id])
   tenantId String @map("tenant_id")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   @@map("products")
 }
 
-// Modelo 'Contact' (Cliente do WhatsApp)
 model Contact {
-  id   String @id @default(uuid())
-  waId String 
+  id   String  @id @default(uuid())
+  waId String
   name String?
 
-  // --- Campos de Estado do Bot ---
-  botStatus            BotStatus? @default(ACTIVE) @map("bot_status")
-  currentProductId     String?    @map("current_product_id")
-  currentStep          Int?       @default(1) @map("current_step")
-  lastUserMessage      String?    @db.Text @map("last_user_message")
-  mainFunnelExecuted   Boolean?   @default(false) @map("main_funnel_executed")
-  profilePic           String?    @map("profile_pic")
-  status               String?    @default("WAITING_GEMINI")
-  lastMessageAt        DateTime?  @map("last_message_at")
-  tags                 String[]   @default([]) // Tags do contato
+  botStatus          BotStatus? @default(ACTIVE) @map("bot_status")
+  currentProductId   String?    @map("current_product_id")
+  currentStep        Int?       @default(1) @map("current_step")
+  lastUserMessage    String?    @db.Text @map("last_user_message")
+  mainFunnelExecuted Boolean?   @default(false) @map("main_funnel_executed")
+  profilePic         String?    @map("profile_pic")
+  status             String?    @default("WAITING_GEMINI")
+  lastMessageAt      DateTime?  @map("last_message_at")
+  tags               String[]   @default([])
 
-  // --- Relacionamentos ---
-  tenant   Tenant  @relation(fields: [tenantId], references: [id])
-  tenantId String  @map("tenant_id") 
-  
-  messages Message[] 
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  tenantId String @map("tenant_id")
+
+  messages Message[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -116,33 +139,28 @@ model Contact {
   @@map("contacts")
 }
 
-// Modelo 'Message' (Histórico da Conversa)
 model Message {
-  id     String @id @default(uuid())
-  body   String @db.Text 
+  id   String @id @default(uuid())
+  body String @db.Text
 
-  wamid     String?  @unique // O ID oficial do WhatsApp
-  
-  // --- Campos da Mensagem ---
-  role      MessageRole @default(USER) // Enum: USER ou MODEL
-  status    String?     // Ex: "respondido", "sent"
-  type      String?     @default("text") 
+  wamid String? @unique 
+
+  role      MessageRole @default(USER)
+  status    String? 
+  type      String?     @default("text")
   mediaUrl  String?     @map("media_url")
   mimeType  String?     @map("mime_type")
-  
+
   timestamp DateTime @default(now())
 
-  // --- Relacionamento com CASCADE ---
-  // onDelete: Cascade faz com que, ao deletar o Contato, todas as mensagens dele sumam
   contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
   contactId String  @map("contact_id")
 
   @@map("messages")
 }
 
-// Modelo 'ProcessedMessage' (Idempotência)
 model ProcessedMessage {
-  wamid     String   @id 
+  wamid       String   @id
   processedAt DateTime @default(now())
 
   @@map("processed_messages")

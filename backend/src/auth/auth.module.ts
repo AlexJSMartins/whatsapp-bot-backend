@@ -1,3 +1,4 @@
+// backend/src/auth/auth.module.ts
 import { Module } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
@@ -8,6 +9,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { UserModule } from 'src/user/user.module'; 
 import { LocalStrategy } from './strategies/local.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { WhatsappSessionModule } from 'src/whatsapp-session/whatsapp-session.module';
+import { WhatsappAuthService } from './whatsapp-auth.service';
 
 @Module({
   imports: [
@@ -15,6 +18,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     PassportModule,
     UserModule, //  Adicionamos o UserModule (para usar o UserService)
     ConfigModule, //  Adicionamos o ConfigModule (para ler o JWT_SECRET)
+    WhatsappSessionModule,
 
     //  Configuração do JWT
     JwtModule.registerAsync({
@@ -27,6 +31,11 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, LocalStrategy, JwtStrategy], //  Adicionar as "Estratégias" aqui.
+  providers: [
+    AuthService, 
+    LocalStrategy, 
+    JwtStrategy,
+    WhatsappAuthService,
+  ], //  Adicionar as "Estratégias" aqui.
 })
 export class AuthModule {}

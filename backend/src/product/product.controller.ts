@@ -1,9 +1,8 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Req } from '@nestjs/common';
 import { ProductService } from './product.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { AuthGuard } from '@nestjs/passport';
-
 
 @UseGuards(AuthGuard('jwt')) 
 @Controller('product')
@@ -11,19 +10,17 @@ export class ProductController {
   constructor(private readonly productService: ProductService) {}
 
   @Post()
-  create(@Body() createProductDto: CreateProductDto) {
-    return this.productService.create(createProductDto);
+  create(@Body() createProductDto: CreateProductDto, @Req() req) {
+    // Pega o tenantId do token JWT do usuário logado (req.user)
+    const tenantId = req.user.tenantId;
+    return this.productService.create(createProductDto, tenantId);
   }
 
   @Get()
-  findAll() {
-    return this.productService.findAll();
-  }
-
-  // Rota para buscar produtos de um tenant específico
-  @Get('tenant/:tenantId')
-  findAllByTenant(@Param('tenantId') tenantId: string) {
-    return this.productService.findAllByTenant(tenantId);
+  findAll(@Req() req) {
+    // Lista apenas os produtos da empresa do usuário logado
+    const tenantId = req.user.tenantId;
+    return this.productService.findAll(tenantId);
   }
 
   @Get(':id')

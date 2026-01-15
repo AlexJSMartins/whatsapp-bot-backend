@@ -3,24 +3,22 @@ import { IsString, IsOptional, IsNotEmpty } from 'class-validator';
 export class CreateTenantDto {
   @IsString()
   @IsNotEmpty()
-  name: string;
+  name: string; // Nome Público (ex: Atendimento Loja)
+
+  @IsString()
+  @IsOptional()
+  internalName?: string; // Nome Interno (ex: Bot Promoção Natal)
 
   @IsString()
   @IsOptional()
   companyName?: string;
 
+  // --- MUDANÇA: Vínculo com a Sessão do WhatsApp ---
   @IsString()
-  @IsOptional()
-  phoneNumberId?: string;
+  @IsNotEmpty()
+  whatsappSessionId: string; // O ID selecionado no Dropdown (Obrigatório)
 
-  @IsString()
-  @IsOptional()
-  metaAccessToken?: string;
-
-  @IsString()
-  @IsOptional()
-  metaVerifyToken?: string;
-
+  // --- Configurações de IA ---
   @IsString()
   @IsOptional()
   geminiApiKey?: string;
@@ -32,4 +30,8 @@ export class CreateTenantDto {
   @IsString()
   @IsOptional()
   geminiPromptTemplate?: string;
+  
+  @IsString()
+  @IsOptional()
+  salesPageUrl?: string;
 }
