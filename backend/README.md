@@ -1,98 +1,299 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# 🚀 Backend API - Plataforma WhatsApp / Chatbot (NestJS)
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Este repositório contém o **backend completo da plataforma**, desenvolvido em **NestJS (Node.js + TypeScript)**, responsável por autenticação, multi-tenant, integração com WhatsApp Cloud API, chatbot com IA (Gemini), envio de mensagens manuais e automáticas, upload de arquivos, notificações push e webhooks de pagamento.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+A API foi projetada para ser consumida por:
 
-## Description
+* 🌐 **Frontend Web (React + Vite)**
+* 📱 **Aplicativo Mobile (Flutter)**
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+---
 
-## Project setup
+## 🧱 Arquitetura Geral
 
-```bash
-$ npm install
+O projeto segue **arquitetura modular do NestJS**, com separação clara de responsabilidades:
+
+* **Controllers** → Rotas HTTP e orquestração
+* **Services** → Regras de negócio
+* **Modules** → Encapsulamento por domínio
+* **DTOs** → Validação e padronização de dados
+* **Strategies / Guards** → Autenticação e segurança
+* **Prisma ORM** → Persistência de dados
+
+Estrutura simplificada:
+
+```
+src/
+├── auth/
+├── user/
+├── contact/
+├── message/
+├── bot-actions/
+├── utils/
+│   ├── whatsapp/
+│   ├── gemini/
+│   └── storage/
+├── events/
+├── payment/
+├── prisma/
+├── app.module.ts
+└── main.ts
 ```
 
-## Compile and run the project
+---
 
-```bash
-# development
-$ npm run start
+## 🔐 Autenticação e Segurança
 
-# watch mode
-$ npm run start:dev
+### Autenticação
 
-# production mode
-$ npm run start:prod
+* Login baseado em **email e senha**
+* Estratégias implementadas:
+
+  * `LocalStrategy` (login)
+  * `JwtStrategy` (proteção de rotas)
+* Tokens JWT com validade de **7 dias**
+
+### Funcionalidades
+
+* Cadastro de usuário + tenant (multi-tenant)
+* Login autenticado
+* Rota protegida de perfil
+
+### Rotas principais
+
+```
+POST   /auth/signup
+POST   /auth/login
+GET    /auth/profile
+POST   /auth/whatsapp/callback
 ```
 
-## Run tests
+---
 
-```bash
-# unit tests
-$ npm run test
+## 🧑 Multi-Tenant
 
-# e2e tests
-$ npm run test:e2e
+Toda a aplicação é **multi-tenant**, garantindo isolamento de dados:
 
-# test coverage
-$ npm run test:cov
+* Cada usuário pertence a um **tenant**
+* Todas as consultas sensíveis utilizam `tenantId`
+* JWT carrega `tenantId` automaticamente
+
+Isso permite que múltiplas empresas utilizem a plataforma simultaneamente.
+
+---
+
+## 📇 Gestão de Contatos
+
+Módulo responsável pelo gerenciamento de contatos do WhatsApp.
+
+### Funcionalidades
+
+* Criar ou localizar contato automaticamente
+* Listar contatos por tenant
+* Atualizar dados do contato
+* Remover contato
+* Gerenciamento de **tags** (add / remove)
+
+### Rotas
+
+```
+POST   /contact
+GET    /contact
+GET    /contact/:id
+PATCH  /contact/:id
+DELETE /contact/:id
+PATCH  /contact/:id/tags
 ```
 
-## Deployment
+---
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## 💬 Mensagens
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Responsável pelo histórico e persistência de mensagens.
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+### Funcionalidades
+
+* Criar mensagens (texto, mídia, documentos, áudio)
+* Listar mensagens por contato
+* Atualizar status da mensagem
+* Remover mensagens
+
+Cada mensagem armazena:
+
+* Conteúdo
+* Tipo
+* Papel (bot ou humano)
+* Status de entrega
+* Metadados de mídia
+
+---
+
+## 🤖 Bot Actions (Atendimento Humano e Bot)
+
+Módulo responsável pelas ações do bot e atendimento humano.
+
+### Funcionalidades
+
+* Marcar mensagens como lidas
+* Listar contatos ativos
+* Enviar mensagens manuais
+* Alterar status de atendimento
+* Atualizar tags do contato
+
+### Rotas
+
+```
+GET    /bot-actions/contacts
+POST   /bot-actions/:id/read
+POST   /bot-actions/:contactId/message
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+---
 
-## Resources
+## 📲 Integração com WhatsApp Cloud API
 
-Check out a few resources that may come in handy when working with NestJS:
+Módulo responsável pela comunicação direta com a **WhatsApp Cloud API (Meta)**.
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+### Recursos suportados
 
-## Support
+* Envio de mensagem de texto
+* Envio de imagem
+* Envio de áudio
+* Envio de documentos
+* Upload de mídia para a API da Meta
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+O módulo lida automaticamente com:
 
-## Stay in touch
+* Tokens por tenant
+* `phone_number_id`
+* Versionamento da API da Meta
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+---
 
-## License
+## 🧠 Chatbot com IA (Gemini)
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Integração com o **Google Gemini** para respostas automatizadas.
+
+### Funcionalidades
+
+* Histórico de conversa
+* Prompt de sistema configurável
+* Suporte a mensagens multimodais
+* Respostas contextuais
+
+Cada tenant pode possuir sua própria chave de API do Gemini.
+
+---
+
+## 📂 Upload e Storage
+
+### Funcionalidades
+
+* Upload de arquivos via multipart/form-data
+* Armazenamento em **HostGator (FTP)**
+* Geração de URL pública
+* Exclusão automática de arquivos temporários
+
+### Rota
+
+```
+POST /utils/upload
+```
+
+---
+
+## 🔔 Notificações Push (Firebase)
+
+Integração com **Firebase Cloud Messaging (FCM)**.
+
+### Funcionalidades
+
+* Registro de token FCM por usuário
+* Envio de notificações por tenant
+* Integração direta com app Flutter
+
+Notificações incluem:
+
+* Novo contato
+* Nova mensagem
+* Eventos de atendimento
+
+---
+
+## 💳 Pagamentos - Webhook Kiwify
+
+Endpoint responsável por receber webhooks da **Kiwify**.
+
+### Funcionalidades
+
+* Validação de token de segurança
+* Criação automática de usuário
+* Associação ao tenant
+* Envio de email transacional
+
+### Rota
+
+```
+POST /webhook/kiwify
+```
+
+---
+
+## 🌐 WebSockets e Eventos
+
+Utiliza **Socket.IO (NestJS Gateway)** para:
+
+* Atualizações em tempo real
+* Mensagens instantâneas
+* Sincronização entre Web e Mobile
+
+---
+
+## 🛠️ Tecnologias Utilizadas
+
+* **Node.js**
+* **NestJS**
+* **TypeScript**
+* **Prisma ORM**
+* **JWT / Passport**
+* **WhatsApp Cloud API**
+* **Google Gemini AI**
+* **Firebase Cloud Messaging**
+* **Socket.IO**
+* **FTP (HostGator)**
+
+---
+
+## ▶️ Executando o Projeto
+
+```bash
+npm install
+npm run start:dev
+```
+
+### Testes
+
+```bash
+npm run test
+```
+
+---
+
+## 📌 Características Técnicas
+
+* Arquitetura escalável
+* Multi-tenant real
+* API REST segura
+* Integração com serviços externos
+* Pronto para Web e Mobile
+
+---
+
+## 👨‍💻 Autor
+
+**Alex Soares**
+Desenvolvedor Full Stack focado em APIs escaláveis, integrações com WhatsApp, IA e aplicações Web & Mobile.
+
+---
+
+🚀 Este backend é o núcleo de uma plataforma completa de atendimento via WhatsApp, preparada para escala, múltiplos clientes e integração com inteligência artificial.

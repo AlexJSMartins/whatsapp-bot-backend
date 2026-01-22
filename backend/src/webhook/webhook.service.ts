@@ -15,7 +15,6 @@ import axios from 'axios';
 // =======================================================
 // TIPOS E INTERFACES
 // =======================================================
-// Estendemos o Tenant para incluir temporariamente os tokens da sessão durante o processamento
 type TenantConfig = Tenant & {
   phoneNumberId?: string;
   metaAccessToken?: string;
@@ -51,29 +50,31 @@ export class WebhookService {
   // MÉTODO PÚBLICO: processWebhookEvent
   // =================================================================
   async processWebhookEvent(body: any) {
+    // 1. VALIDAÇÃO BÁSICA DO PAYLOAD
     if (body.object !== 'whatsapp_business_account' || !body.entry) return;
 
     try {
       const change = body.entry[0].changes[0];
-      const messageData = change.value.messages?.[0]; // Ajustei nome para clareza
-      const phoneNumberId = change.value.metadata.phone_number_id;
+      const messageData = change.value.messages?.[0];
+      
+      // 2. EXTRAÇÃO DO ID DO TELEFONE (AQUI ELE É DEFINIDO)
+      const phoneNumberId = change.value.metadata.phone_number_id; 
 
       if (!messageData || !phoneNumberId) return;
 
       const from = messageData.from;
       const wamid = messageData.id;
 
-      // 1. IDEMPOTÊNCIA
+      // 3. IDEMPOTÊNCIA (Evita duplicidade)
       if (!wamid) return;
       const alreadyProcessed = await this.prisma.processedMessage.findUnique({ where: { wamid } });
       if (alreadyProcessed) return;
       await this.prisma.processedMessage.create({ data: { wamid } });
 
-      // 2. BUSCA A SESSÃO E O TENANT VINCULADO (A MUDANÇA ESTÁ AQUI)
-      // Buscamos na tabela de SESSÕES primeiro
+      // 4. BUSCA A SESSÃO E O TENANT
       const session = await this.prisma.whatsappSession.findUnique({
         where: { phoneNumberId },
-        include: { tenant: true } // Traz o Tenant junto
+        include: { tenant: true }
       });
 
       // Se não achou sessão ou a sessão não tem Tenant (Bot) configurado, ignora
@@ -81,6 +82,29 @@ export class WebhookService {
         console.log(`[Webhook] Mensagem recebida para PhoneID ${phoneNumberId}, mas sem Tenant configurado.`);
         return;
       }
+
+      // 5. VERIFICAÇÃO DE PAGAMENTO (AGORA SIM, NO LUGAR CERTO)
+      const tenant = session.tenant;
+      const now = new Date();
+
+      if (tenant.status !== 'ACTIVE' && tenant.status !== 'TRIAL') {
+          console.warn(`[Bloqueio] Tenant ${tenant.name} tentou usar mas status é ${tenant.status}`);
+          return; // Não responde nada
+      }
+
+      if (tenant.expiresAt && tenant.expiresAt < now) {
+          console.warn(`[Bloqueio] Tenant ${tenant.name} expirou em ${tenant.expiresAt}`);
+          
+          // Opcional: Atualiza para OVERDUE se já passou da data
+          await this.prisma.tenant.update({
+              where: { id: tenant.id },
+              data: { status: 'OVERDUE' }
+          });
+          
+          return; // Não responde nada
+      }
+
+      // --- FIM DA VERIFICAÇÃO DE PAGAMENTO ---
 
       const tenantData = session.tenant;
       
@@ -94,7 +118,7 @@ export class WebhookService {
 
       const bufferKey = `${tenantConfig.id}_${from}`;
 
-      // 3. CONTATO
+      // 6. CONTATO
       const contactData = change.value.contacts?.[0];
       const contact = await this.prisma.contact.upsert({
         where: { tenantId_waId: { tenantId: tenantConfig.id, waId: from } },
@@ -110,7 +134,7 @@ export class WebhookService {
         },
       });
 
-      // 4. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE
+      // 7. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE
       const userMessage = await this.handleIncomingMessageContent(messageData, tenantConfig, contact.id);
 
       if (userMessage) {
@@ -133,7 +157,7 @@ export class WebhookService {
 
         if (contact.botStatus === 'PAUSED') return;
 
-        // 5. LÓGICA DE BUFFER
+        // 8. LÓGICA DE BUFFER
         let triggerNow = false;
         if (messageData.type === 'interactive') triggerNow = true;
 
@@ -355,8 +379,8 @@ export class WebhookService {
           const productData = this.buildProductDataString(product);
           const finalSystemPrompt = tenantConfig.geminiPromptTemplate
             ?.replace(/\${botName}/g, tenantConfig.botName || 'Assistente')
-            .replace(/\${companyName}/g, tenantConfig.companyName || 'Empresa')
-            .replace(/\${productData}/g, productData) || 'Seja útil.';
+            ?.replace(/\${companyName}/g, tenantConfig.companyName || 'Empresa')
+            ?.replace(/\${productData}/g, productData) || 'Seja útil.';
 
           const geminiMessage: MessagePart = {
             type: (userMessage.type as MessagePart['type']) || 'text',

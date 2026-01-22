@@ -17,6 +17,8 @@ import { ProductModule } from './product/product.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { NotificationModule } from './notification/notification.module';
 import { WhatsappSessionModule } from './whatsapp-session/whatsapp-session.module';
+import { KiwifyController } from './payment/kiwify.controller';
+import { EmailService } from './email/email.service';
 
 @Module({
   imports: [
@@ -38,7 +40,7 @@ import { WhatsappSessionModule } from './whatsapp-session/whatsapp-session.modul
     NotificationModule,
     WhatsappSessionModule
   ],
-  controllers: [AppController],
-  providers: [AppService, PrismaService],
+  controllers: [AppController, KiwifyController],
+  providers: [AppService, PrismaService, EmailService],
 })
 export class AppModule {}

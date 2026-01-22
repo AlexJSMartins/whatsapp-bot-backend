@@ -46,24 +46,30 @@ model WhatsappSession {
 // ===============================================
 
 model Tenant {
-  id                   String  @id @default(uuid())
+  id                   String   @id @default(uuid())
   
-  // --- MUDANÇA AQUI: Nomes ---
-  name                 String  // Nome Público (ex: "Atendimento Loja")
-  internalName         String? @map("internal_name") // NOVO: Nome Interno (ex: "Bot Promoção Natal")
-  
-  companyName          String? @map("company_name")
+  // --- Identificação ---
+  name                 String   // Nome Público (ex: "Atendimento Loja")
+  internalName         String?  @map("internal_name") // Nome Interno
+  companyName          String?  @map("company_name")
 
   // --- Configurações de IA e Vendas ---
-  geminiApiKey         String? @map("gemini_api_key")
-  botName              String? @map("bot_name")
-  geminiPromptTemplate String? @db.Text
-  salesPageUrl         String? @map("sales_page_url")
+  geminiApiKey         String?  @map("gemini_api_key")
+  botName              String?  @map("bot_name")
+  geminiPromptTemplate String?  @db.Text
+  salesPageUrl         String?  @map("sales_page_url")
+
+  // --- CONTROLE FINANCEIRO / SAAS (Novos Campos) ---
+  status               String   @default("TRIAL") // ACTIVE, OVERDUE, CANCELED, TRIAL
+  planType             String   @default("FREE")  // MENSAL, SEMESTRAL, ANUAL
+  expiresAt            DateTime?                  // Data que o acesso vence
+  kiwifyId             String?                    // ID da assinatura na Kiwify (para referência futura)
 
   // --- Vínculo com a Conexão do WhatsApp ---
   whatsappSessionId    String?          @unique @map("whatsapp_session_id")
   whatsappSession      WhatsappSession? @relation(fields: [whatsappSessionId], references: [id])
 
+  // --- Relacionamentos ---
   users    User[]
   products Product[]
   contacts Contact[]

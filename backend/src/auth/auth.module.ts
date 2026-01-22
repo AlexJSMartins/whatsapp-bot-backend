@@ -37,5 +37,6 @@ import { WhatsappAuthService } from './whatsapp-auth.service';
     JwtStrategy,
     WhatsappAuthService,
   ], //  Adicionar as "Estratégias" aqui.
+  exports: [AuthService],
 })
 export class AuthModule {}
