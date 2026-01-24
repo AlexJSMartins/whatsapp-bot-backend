@@ -147,7 +147,7 @@ export class WebhookService {
           lastMessageAt: new Date(),
           is24hWindowOpen: true,
 
-          
+
 
         },
         update: {
@@ -174,8 +174,7 @@ export class WebhookService {
 
         this.eventsGateway.emitContactUpdate({
           id: contact.id,
-          is24hWindowOpen: true,
-          lastCustomerMessageAt: new Date(),
+          lastMessageAt: new Date(),
         });
 
 
@@ -612,15 +611,15 @@ export class WebhookService {
 
   private emittedMessages = new Set<string>();
 
-emitNewMessage(contactId: string, message: Message) {
-  if (this.emittedMessages.has(message.id)) return;
-  this.emittedMessages.add(message.id);
+  emitNewMessage(contactId: string, message: Message) {
+    if (this.emittedMessages.has(message.id)) return;
+    this.emittedMessages.add(message.id);
 
-  this.server.emit('message:new', {
-    contactId,
-    message,
-  });
-}
+    this.server.emit('message:new', {
+      contactId,
+      message,
+    });
+  }
 
 
   private async saveMessage(
@@ -652,23 +651,16 @@ emitNewMessage(contactId: string, message: Message) {
         }),
       }
     });
-    await this.prisma.contact.update({
-      where: { id: contactId },
-      data: {
-        lastMessageAt: new Date(),
-        is24hWindowOpen: true, // Renova a janela 24h ao salvar qualquer mensagem
-      },
-    });
+
 
     this.eventsGateway.emitContactUpdate({
       id: contactId,
       lastMessageAt: new Date(),
-
-
     });
 
 
-    
+
+
 
     return message;
   }
