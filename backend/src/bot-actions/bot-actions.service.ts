@@ -1,3 +1,4 @@
+// backend/src/bot-actions/bot-actions.service.ts
 import {
   Injectable,
   NotFoundException,
@@ -25,6 +26,41 @@ export class BotActionsService {
     private storageService: StorageService,
     private eventsGateway: EventsGateway,
   ) {}
+
+  private async validate24hWindowOrFail(contact: any) {
+  if (!contact.lastCustomerMessageAt) {
+    // Nunca falou → considera fechado
+    throw new BadRequestException(
+      'Janela de 24h encerrada. Envie um template aprovado.'
+    );
+  }
+
+  const diffHours =
+    (Date.now() - new Date(contact.lastCustomerMessageAt).getTime()) /
+    (1000 * 60 * 60);
+
+  const windowOpen = diffHours < 24;
+
+  if (!windowOpen) {
+    // Fecha no banco (fonte da verdade)
+    await this.prisma.contact.update({
+      where: { id: contact.id },
+      data: { is24hWindowOpen: false },
+    });
+
+    // Atualiza frontend em tempo real
+    this.eventsGateway.emitContactUpdate({
+      id: contact.id,
+      is24hWindowOpen: false,
+      lastCustomerMessageAt: contact.lastCustomerMessageAt,
+    });
+
+    throw new BadRequestException(
+      'Janela de 24h encerrada. Envie um template aprovado.'
+    );
+  }
+}
+
 
   // 1. Marcar como Lido
   async markMessagesAsRead(contactId: string) {
@@ -107,6 +143,9 @@ export class BotActionsService {
   ) {
     const { text } = sendMessageDto;
     const { contact, session } = await this.findContactAndSession(contactId);
+
+    // REGRA DA JANELA DE 24H
+  await this.validate24hWindowOrFail(contact);
 
     await this.whatsappService.sendTextMessage(
       contact.waId,
@@ -220,6 +259,9 @@ export class BotActionsService {
     }
 
     const { contact, session } = await this.findContactAndSession(contactId);
+    
+    // REGRA DA JANELA DE 24H
+    await this.validate24hWindowOrFail(contact);
     
     const tenantAccessToken = session.accessToken;
     const phoneNumberId = session.phoneNumberId;
