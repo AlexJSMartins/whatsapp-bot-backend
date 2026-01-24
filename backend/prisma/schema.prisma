@@ -20,6 +20,22 @@ enum BotStatus {
   PAUSED
 }
 
+// Novos Enums para Templates (Padrão Meta)
+enum TemplateStatus {
+  DRAFT     // Criado no sistema, não enviado
+  PENDING   // Enviado para Meta, aguardando análise
+  APPROVED  // Aprovado pela Meta (Pronto para uso)
+  REJECTED  // Rejeitado pela Meta
+  PAUSED    // Pausado pela Meta (ex: alto índice de bloqueio)
+  DISABLED  // Desativado/Excluído
+}
+
+enum TemplateCategory {
+  MARKETING
+  UTILITY
+  AUTHENTICATION
+}
+
 // ===============================================
 // MODELOS DE INFRAESTRUTURA (CONEXÃO WHATSAPP)
 // ===============================================
@@ -30,7 +46,7 @@ model WhatsappSession {
   wabaId        String   @map("waba_id")
   accessToken   String   @map("access_token")
   verifyToken   String?  @map("verify_token")
-  name          String?  // Nome que vem do Facebook (ex: "Loja do João")
+  name          String?  
   status        String   @default("CONNECTED") 
   
   tenant        Tenant?
@@ -49,8 +65,8 @@ model Tenant {
   id                   String   @id @default(uuid())
   
   // --- Identificação ---
-  name                 String   // Nome Público (ex: "Atendimento Loja")
-  internalName         String?  @map("internal_name") // Nome Interno
+  name                 String   
+  internalName         String?  @map("internal_name") 
   companyName          String?  @map("company_name")
 
   // --- Configurações de IA e Vendas ---
@@ -59,25 +75,52 @@ model Tenant {
   geminiPromptTemplate String?  @db.Text
   salesPageUrl         String?  @map("sales_page_url")
 
-  // --- CONTROLE FINANCEIRO / SAAS (Novos Campos) ---
-  status               String   @default("TRIAL") // ACTIVE, OVERDUE, CANCELED, TRIAL
-  planType             String   @default("FREE")  // MENSAL, SEMESTRAL, ANUAL
-  expiresAt            DateTime?                  // Data que o acesso vence
-  kiwifyId             String?                    // ID da assinatura na Kiwify (para referência futura)
+  // --- CONTROLE FINANCEIRO / SAAS ---
+  status               String   @default("TRIAL") 
+  planType             String   @default("FREE")  
+  expiresAt            DateTime?                 
+  kiwifyId             String?                   
 
   // --- Vínculo com a Conexão do WhatsApp ---
   whatsappSessionId    String?          @unique @map("whatsapp_session_id")
   whatsappSession      WhatsappSession? @relation(fields: [whatsappSessionId], references: [id])
 
   // --- Relacionamentos ---
-  users    User[]
-  products Product[]
-  contacts Contact[]
+  users     User[]
+  products  Product[]
+  contacts  Contact[]
+  templates MessageTemplate[] // <--- Novo relacionamento
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("tenants")
+}
+
+model MessageTemplate {
+  id          String   @id @default(uuid())
+  
+  name        String   // Nome interno (ex: promocao_natal) - Deve ser snake_case para Meta
+  language    String   @default("pt_BR")
+  category    TemplateCategory
+  
+  // O JSON deve armazenar a estrutura de components:
+  // [{ type: "BODY", text: "Olá {{1}}..." }, { type: "BUTTONS", ... }]
+  components  Json     
+  
+  status      TemplateStatus @default(DRAFT)
+  
+  wabaTemplateId  String?  @map("waba_template_id") // ID gerado pela Meta após envio
+  rejectionReason String?  @map("rejection_reason") // Motivo se for rejeitado
+
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  tenantId    String   @map("tenant_id")
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name]) // Nomes devem ser únicos por Tenant/WABA
+  @@map("message_templates")
 }
 
 model User {
@@ -97,15 +140,13 @@ model User {
 }
 
 model Product {
-  id          String   @id @default(uuid())
-  name        String
-  description String?  @db.Text
-  checkoutUrl String?  @map("checkout_url")
-  benefits    String[] @default([])
-  keywords    String[] @default([])
+  id             String   @id @default(uuid())
+  name           String
+  description    String?  @db.Text
+  checkoutUrl    String?  @map("checkout_url")
+  benefits       String[] @default([])
+  keywords       String[] @default([])
 
-  // O campo triggeredFunnels é JSON.
-  // No código, ele deve salvar: [{ "name": "Nome Interno Gatilho", "keywords": [...], "funnel": [...] }]
   salesFunnel      Json? @map("sales_funnel")
   triggeredFunnels Json? @map("triggered_funnels")
 
@@ -119,9 +160,9 @@ model Product {
 }
 
 model Contact {
-  id   String  @id @default(uuid())
-  waId String
-  name String?
+  id                 String  @id @default(uuid())
+  waId               String
+  name               String?
 
   botStatus          BotStatus? @default(ACTIVE) @map("bot_status")
   currentProductId   String?    @map("current_product_id")
@@ -130,7 +171,12 @@ model Contact {
   mainFunnelExecuted Boolean?   @default(false) @map("main_funnel_executed")
   profilePic         String?    @map("profile_pic")
   status             String?    @default("WAITING_GEMINI")
-  lastMessageAt      DateTime?  @map("last_message_at")
+  
+  // --- Controle de Janela de 24h ---
+  lastMessageAt         DateTime? @map("last_message_at") // Qualquer mensagem (enviada ou recebida)
+  lastCustomerMessageAt DateTime? @map("last_customer_message_at") // CRÍTICO: Última vez que o cliente falou
+  is24hWindowOpen       Boolean   @default(false) 
+
   tags               String[]   @default([])
 
   tenant   Tenant @relation(fields: [tenantId], references: [id])
@@ -146,16 +192,20 @@ model Contact {
 }
 
 model Message {
-  id   String @id @default(uuid())
-  body String @db.Text
+  id       String @id @default(uuid())
+  body     String @db.Text
 
-  wamid String? @unique 
+  wamid    String? @unique 
 
-  role      MessageRole @default(USER)
-  status    String? 
-  type      String?     @default("text")
-  mediaUrl  String?     @map("media_url")
-  mimeType  String?     @map("mime_type")
+  role     MessageRole @default(USER)
+  status   String? 
+  type     String?     @default("text")
+  mediaUrl String?     @map("media_url")
+  mimeType String?     @map("mime_type")
+  
+  // --- Controle de Template ---
+  isTemplate   Boolean   @default(false) @map("is_template")
+  templateName String?   @map("template_name") // Snapshot do nome usado
 
   timestamp DateTime @default(now())
 

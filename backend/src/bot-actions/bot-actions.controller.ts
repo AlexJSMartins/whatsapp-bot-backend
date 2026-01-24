@@ -98,4 +98,21 @@ export class BotActionsController {
     // (Vamos implementar isso no service depois)
     return this.botActionsService.getContactInfo(contactId);
   }
+
+  @Post(':contactId/template')
+  sendTemplate(
+    @Param('contactId') contactId: string,
+    @Body() body: {
+      templateName: string;
+      language: string;
+      variables: string[];
+    },
+    @Req() req
+  ) {
+    return this.botActionsService.sendTemplate(
+      req.user.tenantId,
+      contactId,
+      body
+    );
+  }
 }

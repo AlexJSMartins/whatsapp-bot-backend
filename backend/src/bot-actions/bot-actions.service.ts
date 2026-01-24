@@ -1,9 +1,9 @@
-// backend/src/bot-actions/bot-actions.service.ts
 import {
   Injectable,
   NotFoundException,
   InternalServerErrorException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { StorageService } from 'src/utils/storage/storage.service';
@@ -17,6 +17,8 @@ import { Express } from 'express';
 
 @Injectable()
 export class BotActionsService {
+  private readonly logger = new Logger(BotActionsService.name);
+
   constructor(
     private prisma: PrismaService,
     private whatsappService: WhatsappService,
@@ -24,8 +26,8 @@ export class BotActionsService {
     private eventsGateway: EventsGateway,
   ) {}
 
+  // 1. Marcar como Lido
   async markMessagesAsRead(contactId: string) {
-    // 1. Busca mensagens não lidas
     const unreadMessages = await this.prisma.message.findMany({
       where: {
         contactId,
@@ -39,7 +41,6 @@ export class BotActionsService {
       return { message: 'Nenhuma mensagem pendente.' };
     }
 
-    // 2. Atualiza no Banco
     await this.prisma.message.updateMany({
       where: {
         contactId,
@@ -49,18 +50,15 @@ export class BotActionsService {
       data: { status: 'read' },
     });
 
-    // 3. Avisa a Meta (Blue Ticks)
-    // Inclui a sessão e tokens necessários para a chamada da API da Meta.
     const contact = await this.prisma.contact.findUnique({ 
         where: { id: contactId },
         include: { 
           tenant: {
-            include: { whatsappSession: true } // <--- INCLUI A SESSÃO
+            include: { whatsappSession: true } 
           } 
         }
     });
 
-    // Acessa os tokens via whatsappSession relacionada ao Tenant do contato.
     const session = contact?.tenant?.whatsappSession;
 
     if (session?.accessToken && session?.phoneNumberId) {
@@ -78,25 +76,18 @@ export class BotActionsService {
     return { success: true, count: unreadMessages.length };
   }
 
-  // Adicione tenantId como argumento para filtrar
+  // 2. Listar Contatos
   async findAllContacts(tenantId: string) {
     return this.prisma.contact.findMany({
-      where: {
-        tenantId: tenantId // <--- FILTRO DE SEGURANÇA OBRIGATÓRIO
-      },
+      where: { tenantId },
       include: {
-        // Inclui mensagens não lidas
         _count: {
           select: { 
             messages: { 
-              where: { 
-                role: 'USER',       
-                status: { not: 'read' } 
-              } 
+              where: { role: 'USER', status: { not: 'read' } } 
             } 
           }
         },
-        // Inclui dados do Tenant e da Sessão (para saber qual número recebeu)
         tenant: {
           include: {
             whatsappSession: {
@@ -105,20 +96,16 @@ export class BotActionsService {
           }
         }
       },
-      orderBy: {
-        lastMessageAt: 'desc', // Mais recentes primeiro
-      },
+      orderBy: { lastMessageAt: 'desc' },
     });
   }
 
-  
+  // 3. Enviar Texto
   async sendMessageFromHuman(
     contactId: string,
     sendMessageDto: SendMessageDto,
   ) {
     const { text } = sendMessageDto;
-    
-    // Função auxiliar atualizada retorna a sessão
     const { contact, session } = await this.findContactAndSession(contactId);
 
     await this.whatsappService.sendTextMessage(
@@ -139,96 +126,115 @@ export class BotActionsService {
     });
     
     this.eventsGateway.emitNewMessage(contactId, newMessage);
-
     return newMessage;
   }
 
-  async toggleBotStatus(
+  // 4. Enviar Template (CORRIGIDO)
+ async sendTemplate(
+    tenantId: string,
     contactId: string,
-    toggleStatusDto: ToggleStatusDto,
+    data: {
+      templateName: string;
+      language: string;
+      variables?: string[];
+    },
   ) {
-    console.log(
-      `Atualizando status para ${contactId}: ${toggleStatusDto.status}`,
-    );
-    const updatedContact = await this.prisma.contact.update({
+    const contact = await this.prisma.contact.findUnique({
       where: { id: contactId },
-      data: {
-        botStatus: toggleStatusDto.status,
+      include: {
+        tenant: {
+          include: { whatsappSession: true },
+        },
       },
     });
-    
-    this.eventsGateway.emitContactUpdate(updatedContact);
 
-    return updatedContact;
-  }
-
-  async handleTagUpdate(contactId: string, updateTagDto: UpdateTagDto) {
-    const { tag, action } = updateTagDto;
-
-    if (action === 'add') {
-      console.log(`Adicionando tag '${tag}' a ${contactId}`);
-      
-      // Busca atual para evitar duplicatas (Prisma push não checa unique em array scalar)
-      const current = await this.prisma.contact.findUnique({where: {id: contactId}, select: {tags: true}});
-      if(current?.tags.includes(tag)) return current;
-
-      return this.prisma.contact.update({
-        where: { id: contactId },
-        data: {
-          tags: {
-            push: tag,
-          },
-        },
-      });
+    if (!contact) {
+      throw new NotFoundException('Contato não encontrado');
     }
 
-    if (action === 'remove') {
-      console.log(`Removendo tag '${tag}' de ${contactId}`);
-      const contact = await this.prisma.contact.findUnique({
-        where: { id: contactId },
-        select: { tags: true },
-      });
-
-      if (!contact) {
-        throw new NotFoundException(`Contato ${contactId} não encontrado`);
-      }
-      const newTags = contact.tags.filter((t) => t !== tag);
-
-      return this.prisma.contact.update({
-        where: { id: contactId },
-        data: {
-          tags: newTags,
-        },
-      });
+    if (contact.tenantId !== tenantId) {
+      throw new NotFoundException(
+        'Contato não pertence ao tenant logado',
+      );
     }
+
+    const session = contact.tenant?.whatsappSession;
+
+    if (!session?.accessToken || !session?.phoneNumberId) {
+      throw new InternalServerErrorException(
+        'Sessão do WhatsApp inválida',
+      );
+    }
+
+    const parameters: { type: "text"; text: string }[] =
+      data.variables && data.variables.length > 0
+        ? data.variables.map((v) => ({ type: 'text', text: v }))
+        : [
+            {
+              type: 'text',
+              text: (contact.name || 'Cliente').split(' ')[0],
+            },
+          ];
+
+    try {
+      await this.whatsappService.sendTemplateMessageDynamic(
+        contact.waId,
+        data.templateName,
+        data.language,
+        parameters,
+        session.accessToken,
+        session.phoneNumberId,
+      );
+    } catch (error: any) {
+      this.logger.error(
+        'Erro ao enviar template',
+        error.message,
+      );
+      throw new BadRequestException(error.message);
+    }
+
+    const message = await this.prisma.message.create({
+      data: {
+        contactId,
+        role: 'MODEL',
+        body: `[Template: ${data.templateName}]`,
+        type: 'template',
+        status: 'sent',
+        templateName: data.templateName,
+        isTemplate: true,
+      },
+    });
+
+    this.eventsGateway.emitNewMessage(contactId, message);
+    return message;
   }
 
+  // 5. Enviar Mídia
   async sendMediaFromHuman(
     contactId: string,
     file: Express.Multer.File,
-    publicUrl: string, 
+    publicUrl?: string, 
   ) {
     if (!file) {
       throw new BadRequestException('Arquivo não enviado.');
     }
 
-    // 1. Encontra contato e sessão
     const { contact, session } = await this.findContactAndSession(contactId);
     
-    // Tokens vindos da sessão
     const tenantAccessToken = session.accessToken;
     const phoneNumberId = session.phoneNumberId;
 
-    // 2. Upload para a Meta
     console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
+    
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
       tenantAccessToken,
     );
+    
     console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
 
-    // 3. Upload para HostGator
+    // Upload HostGator
     let publicUrlForHistory: string;
     try {
       publicUrlForHistory = await this.storageService.uploadFileToHostGator(file);
@@ -238,7 +244,6 @@ export class BotActionsService {
       publicUrlForHistory = '';
     }
 
-    // 4. Envia a mensagem via ID
     let messageType: MessagePart['type'] = 'document';
     const caption = file.originalname; 
 
@@ -279,7 +284,6 @@ export class BotActionsService {
       );
     }
 
-    // 5. Salva no Banco
     const newMessage = await this.prisma.message.create({
       data: {
         body: caption,
@@ -293,8 +297,57 @@ export class BotActionsService {
     });
 
     this.eventsGateway.emitNewMessage(contactId, newMessage);
-
     return newMessage;
+  }
+
+  // 6. Alterar Status do Bot
+  async toggleBotStatus(
+    contactId: string,
+    toggleStatusDto: ToggleStatusDto,
+  ) {
+    console.log(
+      `Atualizando status para ${contactId}: ${toggleStatusDto.status}`,
+    );
+    const updatedContact = await this.prisma.contact.update({
+      where: { id: contactId },
+      data: {
+        botStatus: toggleStatusDto.status,
+      },
+    });
+    
+    this.eventsGateway.emitContactUpdate(updatedContact);
+    return updatedContact;
+  }
+
+  // 7. Gerenciar Tags
+  async handleTagUpdate(contactId: string, updateTagDto: UpdateTagDto) {
+    const { tag, action } = updateTagDto;
+
+    if (action === 'add') {
+      const current = await this.prisma.contact.findUnique({where: {id: contactId}, select: {tags: true}});
+      if(current?.tags.includes(tag)) return current;
+
+      return this.prisma.contact.update({
+        where: { id: contactId },
+        data: { tags: { push: tag } },
+      });
+    }
+
+    if (action === 'remove') {
+      const contact = await this.prisma.contact.findUnique({
+        where: { id: contactId },
+        select: { tags: true },
+      });
+
+      if (!contact) throw new NotFoundException(`Contato ${contactId} não encontrado`);
+      
+      const newTags = contact.tags.filter((t) => t !== tag);
+
+      return this.prisma.contact.update({
+        where: { id: contactId },
+        data: { tags: newTags },
+      });
+    }
   }
 
   async getContactInfo(contactId: string) {
@@ -302,9 +355,7 @@ export class BotActionsService {
       where: { id: contactId },
       include: {
         messages: {
-          orderBy: {
-            timestamp: 'asc',
-          },
+          orderBy: { timestamp: 'asc' },
         },
       },
     });
@@ -316,15 +367,14 @@ export class BotActionsService {
   }
 
   // =================================================================
-  // HELPER PRIVADO ATUALIZADO
+  // HELPER PRIVADO
   // =================================================================
-  // Busca o contato, o tenant e a sessão do whatsapp, validando tudo.
   private async findContactAndSession(contactId: string) {
     const contact = await this.prisma.contact.findUnique({
       where: { id: contactId },
       include: {
         tenant: {
-          include: { whatsappSession: true } // Traz a sessão junto
+          include: { whatsappSession: true } 
         },
       },
     });
@@ -339,7 +389,6 @@ export class BotActionsService {
 
     const session = contact.tenant.whatsappSession;
 
-    // Valida se a sessão existe e tem os tokens
     if (!session || !session.accessToken || !session.phoneNumberId) {
       throw new InternalServerErrorException(
         `Bot "${contact.tenant.name}" não tem uma conexão de WhatsApp válida configurada.`,

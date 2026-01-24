@@ -1,3 +1,4 @@
+// backend/src/events/events.gateway.ts
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -64,12 +65,12 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   emitNewMessage(contactId: string, message: any) {
-    console.log(`[Socket] Emitindo 'newMessage' para o contato: ${contactId}`);
-    this.server.emit('newMessage', { contactId, message });
+    console.log(`[Socket] Emitindo 'message.new' para o contato: ${contactId}`);
+    this.server.emit('message.new', { contactId, message });
   }
 
   emitContactUpdate(contact: any) {
-    console.log(`[Socket] Emitindo 'contactUpdate' para: ${contact.id}`);
-    this.server.emit('contactUpdate', contact);
+    console.log(`[Socket] Emitindo 'contact.update' para: ${contact.id}`);
+    this.server.emit('contact.update', contact);
   }
 }

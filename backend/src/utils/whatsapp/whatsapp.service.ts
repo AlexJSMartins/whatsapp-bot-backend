@@ -1,5 +1,5 @@
 // backend/src/utils/whatsapp/whatsapp.service.ts
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { MediaUrlResponse } from '../bot.types';
@@ -20,18 +20,21 @@ interface MetaMediaUploadResponse {
 
 @Injectable()
 export class WhatsappService {
+  
+ private readonly logger = new Logger(WhatsappService.name);
   private readonly graphApiBaseUrl: string;
 
-  constructor(private configService: ConfigService) {
+  constructor(private readonly configService: ConfigService) {
     const apiVersion = this.configService.get<string>('META_API_VERSION');
+
     if (!apiVersion) {
       throw new InternalServerErrorException(
         'META_API_VERSION não está definida no .env',
       );
     }
+
     this.graphApiBaseUrl = `https://graph.facebook.com/${apiVersion}`;
   }
-
   
   async sendTextMessage(
     to: string,
@@ -153,6 +156,61 @@ export class WhatsappService {
     console.log(
       `[API] Mensagem do tipo "interactive" (lista) enviada para ${to} de (${phoneNumberId})!`,
     );
+  }
+
+   async sendTemplateMessageDynamic(
+    to: string,
+    templateName: string,
+    language: string,
+    parameters: { type: "text"; text: string }[] = [],
+    accessToken: string,
+    phoneNumberId: string,
+  ) {
+    const url = `${this.graphApiBaseUrl}/${phoneNumberId}/messages`;
+
+    const payload = {
+      messaging_product: 'whatsapp',
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: language },
+        components: [
+          {
+            type: 'body',
+            parameters,
+          },
+        ],
+      },
+    };
+
+    try {
+      const { data } = await axios.post(url, payload, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      this.logger.log(
+        `Template "${templateName}" enviado para ${to}`,
+      );
+
+      return data;
+    } catch (error: any) {
+      const metaError = error?.response?.data?.error;
+
+      const errorMessage = metaError
+        ? `Meta API Error: ${metaError.message} | type=${metaError.type} | code=${metaError.code}`
+        : error.message || 'Erro desconhecido ao enviar template';
+
+      this.logger.error(
+        `[WhatsappService] Erro ao enviar template`,
+        JSON.stringify(metaError || error),
+      );
+
+      throw new InternalServerErrorException(errorMessage);
+    }
   }
 
   // =======================================================

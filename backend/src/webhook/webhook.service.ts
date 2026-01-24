@@ -1,5 +1,5 @@
 // backend/src/webhook/webhook.service.ts
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { GeminiService } from 'src/utils/gemini/gemini.service';
 import { StorageService } from 'src/utils/storage/storage.service';
@@ -11,6 +11,7 @@ import { EventsGateway } from 'src/events/events.gateway';
 import { NotificationService } from 'src/notification/notification.service';
 import { Express } from 'express';
 import axios from 'axios';
+
 
 // =======================================================
 // TIPOS E INTERFACES
@@ -34,8 +35,10 @@ interface BufferedMessage {
 
 @Injectable()
 export class WebhookService {
+  private readonly logger = new Logger(WebhookService.name);
   private messageBuffers = new Map<string, BufferedMessage>();
-  private readonly BUFFER_DELAY_MS = 10000;
+  private readonly BUFFER_DELAY_MS = 10000; // 10 segundos para acumular mensagens curtas
+  server: any;
 
   constructor(
     private prisma: PrismaService,
@@ -55,10 +58,22 @@ export class WebhookService {
 
     try {
       const change = body.entry[0].changes[0];
-      const messageData = change.value.messages?.[0];
-      
-      // 2. EXTRAÇÃO DO ID DO TELEFONE (AQUI ELE É DEFINIDO)
-      const phoneNumberId = change.value.metadata.phone_number_id; 
+      const value = change.value;
+
+      // --- NOVO: ATUALIZAÇÃO DE STATUS DE TEMPLATE ---
+      if (
+        value.event === 'message_template_status_update' ||
+        value.statuses?.some((s: any) => s.type === 'message_template')
+      ) {
+        await this.handleTemplateUpdate(value);
+        return;
+      }
+
+      // --- MENSAGENS ---
+      const messageData = value.messages?.[0];
+
+      // 2. EXTRAÇÃO DO ID DO TELEFONE
+      const phoneNumberId = value.metadata?.phone_number_id;
 
       if (!messageData || !phoneNumberId) return;
 
@@ -79,35 +94,35 @@ export class WebhookService {
 
       // Se não achou sessão ou a sessão não tem Tenant (Bot) configurado, ignora
       if (!session || !session.tenant) {
-        console.log(`[Webhook] Mensagem recebida para PhoneID ${phoneNumberId}, mas sem Tenant configurado.`);
+        this.logger.warn(`[Webhook] Mensagem recebida para PhoneID ${phoneNumberId}, mas sem Tenant configurado.`);
         return;
       }
 
-      // 5. VERIFICAÇÃO DE PAGAMENTO (AGORA SIM, NO LUGAR CERTO)
+      // 5. VERIFICAÇÃO DE PAGAMENTO
       const tenant = session.tenant;
       const now = new Date();
 
       if (tenant.status !== 'ACTIVE' && tenant.status !== 'TRIAL') {
-          console.warn(`[Bloqueio] Tenant ${tenant.name} tentou usar mas status é ${tenant.status}`);
-          return; // Não responde nada
+        this.logger.warn(`[Bloqueio] Tenant ${tenant.name} tentou usar mas status é ${tenant.status}`);
+        return; // Não responde nada
       }
 
       if (tenant.expiresAt && tenant.expiresAt < now) {
-          console.warn(`[Bloqueio] Tenant ${tenant.name} expirou em ${tenant.expiresAt}`);
-          
-          // Opcional: Atualiza para OVERDUE se já passou da data
-          await this.prisma.tenant.update({
-              where: { id: tenant.id },
-              data: { status: 'OVERDUE' }
-          });
-          
-          return; // Não responde nada
+        this.logger.warn(`[Bloqueio] Tenant ${tenant.name} expirou em ${tenant.expiresAt}`);
+
+        // Opcional: Atualiza para OVERDUE se já passou da data
+        await this.prisma.tenant.update({
+          where: { id: tenant.id },
+          data: { status: 'OVERDUE' }
+        });
+
+        return; // Não responde nada
       }
 
       // --- FIM DA VERIFICAÇÃO DE PAGAMENTO ---
 
       const tenantData = session.tenant;
-      
+
       // Injeta os tokens da sessão no objeto do tenant para compatibilidade
       const tenantConfig: TenantConfig = {
         ...tenantData,
@@ -118,21 +133,37 @@ export class WebhookService {
 
       const bufferKey = `${tenantConfig.id}_${from}`;
 
-      // 6. CONTATO
-      const contactData = change.value.contacts?.[0];
+      // 6. CONTATO & JANELA DE 24H (ATUALIZAÇÃO CRÍTICA)
+      const contactData = value.contacts?.[0];
       const contact = await this.prisma.contact.upsert({
         where: { tenantId_waId: { tenantId: tenantConfig.id, waId: from } },
         create: {
           waId: from,
           name: contactData?.profile?.name || from,
           tenantId: tenantConfig.id,
-          status: 'WAITING_GEMINI'
+          status: 'WAITING_GEMINI',
+          // Abre a janela de 24h na criação (pois é mensagem do cliente)
+          lastCustomerMessageAt: new Date(),
+          lastMessageAt: new Date(),
+          is24hWindowOpen: true,
+
+          
+
         },
         update: {
-          name: contactData?.profile?.name || from,
-          lastMessageAt: new Date()
+          name: contactData?.profile?.name || undefined,
+          // RENOVA A JANELA DE 24H AQUI
+          lastCustomerMessageAt: new Date(),
+          lastMessageAt: new Date(),
+          is24hWindowOpen: true,
         },
       });
+      this.eventsGateway.emitContactUpdate({
+        id: contact.id,
+        is24hWindowOpen: true,
+        lastCustomerMessageAt: contact.lastCustomerMessageAt,
+      });
+
 
       // 7. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE
       const userMessage = await this.handleIncomingMessageContent(messageData, tenantConfig, contact.id);
@@ -141,18 +172,25 @@ export class WebhookService {
         // SALVA NO BANCO
         const savedMsg = await this.saveMessage(contact.id, 'USER', userMessage, wamid);
 
+        this.eventsGateway.emitContactUpdate({
+          id: contact.id,
+          is24hWindowOpen: true,
+          lastCustomerMessageAt: new Date(),
+        });
+
+
         try {
           await this.notificationService.sendPushToTenant(
             tenantConfig.id,
             contact.name || contact.waId || 'Cliente',
             userMessage.text || 'Nova mensagem recebida',
-            { 
-              contactId: contact.id, 
+            {
+              contactId: contact.id,
               contactName: contact.name || ''
             }
           );
         } catch (error) {
-          console.error('Erro ao enviar push notification:', error);
+          this.logger.error('Erro ao enviar push notification:', error);
         }
 
         if (contact.botStatus === 'PAUSED') return;
@@ -187,7 +225,7 @@ export class WebhookService {
       }
 
     } catch (error) {
-      console.error('Erro no webhook:', error);
+      this.logger.error('Erro no webhook:', error);
     }
   }
 
@@ -207,6 +245,26 @@ export class WebhookService {
       bufferData.triggerFunnelNow,
       bufferData.latestWamid
     );
+  }
+
+  // --- NOVO: ATUALIZA STATUS DO TEMPLATE ---
+  private async handleTemplateUpdate(data: any) {
+    const { message_template_id, status, rejection_reason } = data;
+    this.logger.log(`Template ${message_template_id} mudou para ${status}`);
+
+    let newStatus = 'DRAFT';
+    if (status === 'APPROVED') newStatus = 'APPROVED';
+    if (status === 'REJECTED') newStatus = 'REJECTED';
+    if (status === 'PAUSED') newStatus = 'PAUSED';
+    if (status === 'PENDING') newStatus = 'PENDING';
+
+    await this.prisma.messageTemplate.updateMany({
+      where: { wabaTemplateId: message_template_id.toString() },
+      data: {
+        status: newStatus as any,
+        rejectionReason: rejection_reason || null
+      }
+    });
   }
 
   // =================================================================
@@ -237,7 +295,7 @@ export class WebhookService {
     const mediaTypes = ['audio', 'image', 'video', 'document', 'sticker'];
 
     if (mediaTypes.includes(msgType)) {
-      console.log(`[MEDIA] Processando ${msgType}...`);
+      this.logger.log(`[MEDIA] Processando ${msgType}...`);
 
       const mediaObj = message[msgType];
       if (!mediaObj || !mediaObj.id) return null;
@@ -251,7 +309,7 @@ export class WebhookService {
         // Usa o token injetado da sessão
         const mediaInfo = await this.whatsappService.getMediaUrl(
           mediaId,
-          tenantConfig.metaAccessToken! 
+          tenantConfig.metaAccessToken!
         );
         mimeType = mediaInfo.mimeType || mimeType;
 
@@ -277,10 +335,10 @@ export class WebhookService {
         } as Express.Multer.File;
 
         publicUrl = await this.storageService.uploadFileToHostGator(mockFile);
-        console.log(`[MEDIA] Salvo no FTP: ${publicUrl}`);
+        this.logger.log(`[MEDIA] Salvo no FTP: ${publicUrl}`);
 
       } catch (err) {
-        console.error(`[MEDIA] Erro ao baixar/salvar:`, err);
+        this.logger.error(`[MEDIA] Erro ao baixar/salvar:`, err);
       }
 
       return {
@@ -288,7 +346,7 @@ export class WebhookService {
         text: `[${msgType} recebido]`,
         mediaUrl: publicUrl,
         mimeType: mimeType,
-        rawData: base64Data || undefined 
+        rawData: base64Data || undefined
       };
     }
 
@@ -308,7 +366,7 @@ export class WebhookService {
   ) {
     const userId = conversationState.waId;
     const conversationId = conversationState.id;
-    
+
     // Usa os dados da sessão injetados
     const phoneNumberId = tenantConfig.phoneNumberId!;
     const tenantAccessToken = tenantConfig.metaAccessToken!;
@@ -339,7 +397,7 @@ export class WebhookService {
         for (const trigger of triggeredFunnels) {
           const isMatch = trigger.trigger_keywords?.some((kw: string) => kw && userMessage.text.toLowerCase().includes(kw.toLowerCase()));
           if (isMatch) {
-            console.log(`[${conversationId}] Gatilho acionado: ${trigger.name}`);
+            this.logger.log(`[${conversationId}] Gatilho acionado: ${trigger.name}`);
             await markReadSuccess();
             if (trigger.funnel) await this.executeFunnel(userId, conversationId, trigger.funnel, conversationState, tenantAccessToken, phoneNumberId);
             actionTaken = true;
@@ -398,7 +456,7 @@ export class WebhookService {
           );
 
         } catch (error) {
-          console.error(`[${conversationId}] ❌ ERRO FATAL NO GEMINI.`, error);
+          this.logger.error(`[${conversationId}] ❌ ERRO FATAL NO GEMINI.`, error);
           botResponseText = null;
         }
 
@@ -415,7 +473,7 @@ export class WebhookService {
       }
 
     } catch (error) {
-      console.error(`Erro no processMessage:`, error);
+      this.logger.error(`Erro no processMessage:`, error);
     }
   }
 
@@ -424,7 +482,7 @@ export class WebhookService {
   // =================================================================
 
   private async executeFunnel(userId: string, conversationId: string, steps: any[], conversationState: any, tenantAccessToken: string, phoneNumberId: string) {
-    console.log(`[${conversationId}] Executando funil...`);
+    this.logger.log(`[${conversationId}] Executando funil...`);
     const stepsToExecute = steps.sort((a, b) => (a.step || 0) - (b.step || 0));
 
     const replacePlaceholders = (text: string): string => {
@@ -449,14 +507,14 @@ export class WebhookService {
         }
         else if (["image", "video", "document"].includes(step.type)) { action = "enviando mídia"; baseDelay = 3500; }
 
-        console.log(`[SIMULAÇÃO] ${action} para ${userId}...`);
+        this.logger.log(`[SIMULAÇÃO] ${action} para ${userId}...`);
 
         await new Promise((resolve) =>
           setTimeout(resolve, Math.max(step.delayBefore || baseDelay, 1500)),
         );
 
         const processMediaUpload = async (url: string, filename: string) => {
-          console.log(`[FUNIL] Baixando mídia para upload: ${url}`);
+          this.logger.log(`[FUNIL] Baixando mídia para upload: ${url}`);
           const response = await axios.get(url, { responseType: 'arraybuffer' });
           const buffer = Buffer.from(response.data as any);
 
@@ -475,7 +533,7 @@ export class WebhookService {
             await this.whatsappService.sendAudioMessageById(userId, mediaId, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'audio', text: replacePlaceholders(step.text_fallback || `[Áudio]`), mediaUrl: mediaUrl };
           } catch (err) {
-            console.error('[FUNIL] Falha upload audio, tentando URL...', err);
+            this.logger.error('[FUNIL] Falha upload audio, tentando URL...', err);
             await this.whatsappService.sendAudioMessage(userId, mediaUrl, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'audio', text: replacePlaceholders(step.text_fallback || `[Áudio]`), mediaUrl: mediaUrl };
           }
@@ -487,7 +545,7 @@ export class WebhookService {
             await this.whatsappService.sendImageMessageById(userId, mediaId, caption, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'image', text: caption || `[Imagem]`, mediaUrl: mediaUrl };
           } catch (err) {
-            console.error('[FUNIL] Falha upload imagem, tentando URL...', err);
+            this.logger.error('[FUNIL] Falha upload imagem, tentando URL...', err);
             await this.whatsappService.sendImageMessage(userId, mediaUrl, caption, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'image', text: caption || `[Imagem]`, mediaUrl: mediaUrl };
           }
@@ -499,7 +557,7 @@ export class WebhookService {
             await this.whatsappService.sendDocumentMessageById(userId, mediaId, fileName, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'document', text: `[Documento: ${fileName}]`, mediaUrl: mediaUrl };
           } catch (err) {
-            console.error('[FUNIL] Falha upload documento, tentando URL...', err);
+            this.logger.error('[FUNIL] Falha upload documento, tentando URL...', err);
             await this.whatsappService.sendDocumentMessage(userId, mediaUrl, fileName, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'document', text: `[Documento: ${fileName}]`, mediaUrl: mediaUrl };
           }
@@ -511,7 +569,7 @@ export class WebhookService {
             await this.whatsappService.sendVideoMessageById(userId, mediaId, caption, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'video', text: caption || `[Vídeo]`, mediaUrl: mediaUrl };
           } catch (err) {
-            console.error('[FUNIL] Falha upload vídeo, tentando URL...', err);
+            this.logger.error('[FUNIL] Falha upload vídeo, tentando URL...', err);
             await this.whatsappService.sendVideoMessage(userId, mediaUrl, caption, tenantAccessToken, phoneNumberId);
             messagePayload = { type: 'video', text: caption || `[Vídeo]`, mediaUrl: mediaUrl };
           }
@@ -536,10 +594,10 @@ export class WebhookService {
         );
 
       } catch (error) {
-        console.error(`[${conversationId}] Erro ao executar passo ${step.step}:`, error);
+        this.logger.error(`[${conversationId}] Erro ao executar passo ${step.step}:`, error);
       }
     }
-    console.log(`[${conversationId}] Funil concluído.`);
+    this.logger.log(`[${conversationId}] Funil concluído.`);
   }
 
   private findProductByKeywords(text: string, products: any[]) {
@@ -552,42 +610,86 @@ export class WebhookService {
     return product ? `Produto: ${product.name}` : '';
   }
 
+  private emittedMessages = new Set<string>();
+
+emitNewMessage(contactId: string, message: Message) {
+  if (this.emittedMessages.has(message.id)) return;
+  this.emittedMessages.add(message.id);
+
+  this.server.emit('message:new', {
+    contactId,
+    message,
+  });
+}
+
+
   private async saveMessage(
     contactId: string,
     role: 'USER' | 'MODEL',
     payload: MessagePart,
     wamid?: string
   ): Promise<Message> {
-    try {
-      const newMessage = await this.prisma.message.create({
-        data: {
-          contactId,
-          role,
-          body: payload.text,
-          type: payload.type || 'text',
-          mediaUrl: payload.mediaUrl,
-          mimeType: payload.mimeType,
-          status: payload.status || 'sent',
-          wamid: wamid || null,
-        }
-      });
 
-      this.eventsGateway.emitNewMessage(contactId, newMessage);
-
-      if (role === 'USER') {
-        const lastUserMessage = payload.type === 'text' ? payload.text : `[${payload.type}]`;
-        await this.prisma.contact.update({
-          where: { id: contactId },
-          data: {
-            lastUserMessage: lastUserMessage.substring(0, 100),
-            lastMessageAt: new Date(),
-          },
-        });
+    const message = await this.prisma.message.create({
+      data: {
+        contactId,
+        role,
+        body: payload.text,
+        type: payload.type || 'text',
+        mediaUrl: payload.mediaUrl,
+        mimeType: payload.mimeType,
+        status: 'sent',
+        wamid: wamid || null,
       }
-      return newMessage;
-    } catch (error) {
-      console.error(`Falha ao salvar mensagem para ${contactId}:`, error);
-      throw error;
+    });
+
+    await this.prisma.contact.update({
+      where: { id: contactId },
+      data: {
+        lastMessageAt: new Date(),
+        ...(role === 'USER' && {
+          lastUserMessage: payload.text?.substring(0, 100),
+        }),
+      }
+    });
+    await this.prisma.contact.update({
+      where: { id: contactId },
+      data: {
+        lastMessageAt: new Date(),
+        is24hWindowOpen: true, // Renova a janela 24h ao salvar qualquer mensagem
+      },
+    });
+
+    this.eventsGateway.emitContactUpdate({
+      id: contactId,
+      lastMessageAt: new Date(),
+
+
+    });
+
+
+    
+
+    return message;
+  }
+
+  async closeExpired24hWindows() {
+    const limit = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const expired = await this.prisma.contact.updateMany({
+      where: {
+        is24hWindowOpen: true,
+        lastCustomerMessageAt: { lt: limit },
+      },
+      data: {
+        is24hWindowOpen: false,
+      },
+    });
+
+    if (expired.count > 0) {
+      this.logger.log(`🔒 ${expired.count} janelas 24h fechadas`);
     }
   }
+
+
 }

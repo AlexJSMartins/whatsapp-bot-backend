@@ -1,3 +1,4 @@
+// backend/src/webhook/webhook.controller.ts
 import { Controller, Get, Post, Body, Query, Res, HttpStatus, } from '@nestjs/common';
 import { WebhookService } from './webhook.service';
 import type { Response } from 'express';
@@ -7,7 +8,6 @@ export class WebhookController {
   
   constructor(
     private readonly webhookService: WebhookService,
-    // PrismaService removido daqui, pois a verificação agora é estática (App Level)
   ) {}
 
   /**

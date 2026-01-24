@@ -19,6 +19,7 @@ import { NotificationModule } from './notification/notification.module';
 import { WhatsappSessionModule } from './whatsapp-session/whatsapp-session.module';
 import { KiwifyController } from './payment/kiwify.controller';
 import { EmailService } from './email/email.service';
+import { TemplatesModule } from './templates/templates.module';
 
 @Module({
   imports: [
@@ -38,7 +39,8 @@ import { EmailService } from './email/email.service';
     ProductModule,
     DashboardModule,
     NotificationModule,
-    WhatsappSessionModule
+    WhatsappSessionModule,
+    TemplatesModule
   ],
   controllers: [AppController, KiwifyController],
   providers: [AppService, PrismaService, EmailService],
