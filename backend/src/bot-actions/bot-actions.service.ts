@@ -26,7 +26,60 @@ export class BotActionsService {
     private storageService: StorageService,
     private eventsGateway: EventsGateway,
   ) {}
+  
+  // Método auxiliar para verificar saúde do Tenant
+  private checkTenantStatusOrFail(tenant: any) {
+    const validStatuses = ['ACTIVE', 'TRIAL'];
+    
+    // Se não for ATIVO ou TRIAL, bloqueia
+    if (!validStatuses.includes(tenant.status)) {
+        throw new BadRequestException(
+            `Sua conta está com status: ${tenant.status}. Regularize seu pagamento para enviar mensagens.`
+        );
+    }
 
+    // Se for TRIAL ou ACTIVE, verifica se venceu a data
+    if (tenant.expiresAt && new Date(tenant.expiresAt) < new Date()) {
+         throw new BadRequestException(
+            'Seu plano expirou. Renove sua assinatura para continuar.'
+        );
+    }
+  }
+async getTenantStatus(userId: string) {
+    // PROTEÇÃO: Se userId vier nulo/undefined, retorna erro logo de cara
+    if (!userId) {
+      this.logger.error('[getTenantStatus] userId is undefined');
+      throw new BadRequestException('User ID not provided');
+    }
+
+    // Busca o usuário e seu tenant de forma limpa
+    const user = await this.prisma.user.findUnique({
+      where: { 
+        id: userId // Passa o ID diretamente
+      },
+      include: { 
+        tenant: true 
+      },
+    });
+
+    if (!user || !user.tenant) {
+      // Se não achou usuário ou ele não tem tenant, considera banido
+      return { status: 'BANNED' };
+    }
+
+    const { status, expiresAt } = user.tenant;
+    const now = new Date();
+
+    // Lógica de Ouro: Se a data venceu, retorna OVERDUE
+    if (expiresAt && new Date(expiresAt) < now) {
+      return { status: 'OVERDUE' };
+    }
+
+    return { status };
+  }
+  
+  
+  // VALIDAÇÃO DA JANELA DE 24H
   private async validate24hWindowOrFail(contact: any) {
   if (!contact.lastCustomerMessageAt) {
     // Nunca falou → considera fechado
@@ -144,6 +197,9 @@ export class BotActionsService {
     const { text } = sendMessageDto;
     const { contact, session } = await this.findContactAndSession(contactId);
 
+    // TRAVA DE PAGAMENTO DO TENANT 
+    this.checkTenantStatusOrFail(contact.tenant);
+
     // REGRA DA JANELA DE 24H
   await this.validate24hWindowOrFail(contact);
 
@@ -204,7 +260,10 @@ export class BotActionsService {
         'Sessão do WhatsApp inválida',
       );
     }
+    // TRAVA DE PAGAMENTO
+     this.checkTenantStatusOrFail(contact.tenant);
 
+    
     const parameters: { type: "text"; text: string }[] =
       data.variables && data.variables.length > 0
         ? data.variables.map((v) => ({ type: 'text', text: v }))
@@ -259,6 +318,9 @@ export class BotActionsService {
     }
 
     const { contact, session } = await this.findContactAndSession(contactId);
+
+    // TRAVA DE PAGAMENTO DO TENANT
+    this.checkTenantStatusOrFail(contact.tenant);
     
     // REGRA DA JANELA DE 24H
     await this.validate24hWindowOrFail(contact);

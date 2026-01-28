@@ -112,6 +112,17 @@ export class AuthService {
       throw new UnauthorizedException('Email ou senha inválidos');
     }
 
+    // Verifica status do Tenant antes de permitir login 
+    if (user.tenant) {
+        const status = user.tenant.status;
+        // Se estiver Cancelado ou Banido, não deixa logar de jeito nenhum
+        if (status === 'CANCELED' || status === 'BANNED') {
+            throw new UnauthorizedException(
+                'Sua conta foi cancelada ou suspensa. Entre em contato com o suporte.'
+            );
+        }
+    }
+
     const isPasswordMatching = await bcrypt.compare(
       loginDto.password,
       user.passwordHash,
@@ -122,7 +133,11 @@ export class AuthService {
     }
 
     throw new UnauthorizedException('Email ou senha inválidos');
+
+    
   }
+
+  
 
   // --- GERAR TOKEN (LOGIN) ---
   async login(user: User) {

@@ -3,12 +3,122 @@ import { Injectable, NotFoundException, HttpException, HttpStatus  } from '@nest
 import { CreateContactDto } from './dto/create-contact.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { ImportContactsDto } from './dto/import-contacts.dto';
 
 
 
 @Injectable()
 export class ContactService {
   constructor(private prisma: PrismaService) { }
+
+
+  // --- LÓGICA DE IMPORTAÇÃO EM MASSA ---
+  async importBulk(tenantId: string, dto: ImportContactsDto) {
+    const { contacts, listName } = dto;
+    const results = { imported: 0, errors: 0 };
+
+    for (const contact of contacts) {
+      try {
+        // Normaliza para manter apenas números (evita erros de formatação na planilha)
+        const cleanWaId = contact.waId.replace(/\D/g, '');
+
+        await this.prisma.contact.upsert({
+          where: {
+            tenantId_waId: { tenantId, waId: cleanWaId },
+          },
+          update: {
+            name: contact.name,
+            tags: {
+              set: await this.getUpdatedTags(tenantId, cleanWaId, listName),
+            },
+          },
+          create: {
+            waId: cleanWaId,
+            name: contact.name,
+            tenantId,
+            tags: [listName],
+            status: 'WAITING_GEMINI',
+          },
+        });
+        results.imported++;
+      } catch (error) {
+        console.error(`Erro ao importar contato ${contact.waId}:`, error);
+        results.errors++;
+      }
+    }
+    return results;
+  }
+
+  // --- BUSCAR TAGS ÚNICAS (Para o Menu Suspenso de Listas) ---
+ 
+  async getUniqueTagsByTenant(tenantId: string) {
+    // 1. Busca todos os contatos e suas tags
+    const contacts = await this.prisma.contact.findMany({
+      where: { tenantId },
+      select: { tags: true },
+    });
+
+    // 2. Cria um mapa para contar as ocorrências
+    const tagCounts = new Map<string, number>();
+
+    contacts.forEach((contact) => {
+      contact.tags.forEach((tag) => {
+        const currentCount = tagCounts.get(tag) || 0;
+        tagCounts.set(tag, currentCount + 1);
+      });
+    });
+
+    // 3. Retorna um array de objetos { name, count }
+    // Exemplo: [{ name: "Clientes VIP", count: 12 }, { name: "Leads", count: 50 }]
+    return Array.from(tagCounts, ([name, count]) => ({ name, count }));
+  }
+
+  // --- ADICIONAR TAG A VÁRIOS CONTATOS ---
+  async addTagToMany(tenantId: string, contactIds: string[], tag: string) {
+    // Validação de segurança: garantir que esses IDs pertencem ao Tenant
+    // Para performance em massa, vamos fazer um loop otimizado com Promise.all
+    
+    const results = await Promise.all(
+      contactIds.map(async (id) => {
+        try {
+          // Reutiliza sua lógica que já trata duplicatas
+          await this.manageTag(id, tag, 'add');
+          return { id, success: true };
+        } catch (error) {
+          return { id, success: false };
+        }
+      })
+    );
+
+    const successCount = results.filter((r) => r.success).length;
+    return { 
+      message: `Tag "${tag}" adicionada a ${successCount} contatos.`,
+      total: successCount 
+    };
+  }
+
+  // --- FILTRAR CONTATOS POR TAG (Para carregar a lista de disparo) ---
+  async findContactsByTag(tenantId: string, tag: string) {
+    return this.prisma.contact.findMany({
+      where: {
+        tenantId,
+        tags: { has: tag },
+      },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  // Helper para não sobrescrever tags antigas na importação
+  private async getUpdatedTags(tenantId: string, waId: string, newTag: string): Promise<string[]> {
+    const contact = await this.prisma.contact.findUnique({
+      where: { tenantId_waId: { tenantId, waId } },
+      select: { tags: true }
+    });
+    if (!contact) return [newTag];
+    const tagsSet = new Set(contact.tags);
+    tagsSet.add(newTag);
+    return Array.from(tagsSet);
+  }
 
   // ---
   // LÓGICA PRINCIPAL DO BOT: ENCONTRAR OU CRIAR

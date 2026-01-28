@@ -221,3 +221,23 @@ model ProcessedMessage {
 
   @@map("processed_messages")
 }
+
+
+// ===============================================
+// PRODUTOS (PLANOS)
+// ===============================================
+model SaaSPlan {
+  id              String   @id @default(uuid())
+  
+  name            String   // Ex: "Plano Anual", "Promoção Natal"
+  kiwifyProductId String   @unique @map("kiwify_product_id") // O ID que vem no webhook
+  
+  durationDays    Int      // Ex: 30, 180, 365
+  price           Decimal? // Opcional, para relatórios
+  active          Boolean  @default(true)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("saas_plans")
+}

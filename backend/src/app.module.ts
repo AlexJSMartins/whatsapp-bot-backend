@@ -20,6 +20,7 @@ import { WhatsappSessionModule } from './whatsapp-session/whatsapp-session.modul
 import { KiwifyController } from './payment/kiwify.controller';
 import { EmailService } from './email/email.service';
 import { TemplatesModule } from './templates/templates.module';
+import { SaasPlansModule } from './saas-plans/saas-plans.module';
 
 @Module({
   imports: [
@@ -40,7 +41,8 @@ import { TemplatesModule } from './templates/templates.module';
     DashboardModule,
     NotificationModule,
     WhatsappSessionModule,
-    TemplatesModule
+    TemplatesModule,
+    SaasPlansModule
   ],
   controllers: [AppController, KiwifyController],
   providers: [AppService, PrismaService, EmailService],
