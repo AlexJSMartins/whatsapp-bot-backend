@@ -1,7 +1,19 @@
 // backend/src/campaign/campaign.controller.ts
-import { Controller, Post, Body, UseGuards, Request, HttpException, HttpStatus } from '@nestjs/common';
+import { 
+  Controller, 
+  Post, 
+  Body, 
+  UseGuards, 
+  Request, 
+  HttpException, 
+  HttpStatus, 
+  UseInterceptors, 
+  UploadedFile 
+} from '@nestjs/common';
 import { CampaignService } from './campaign.service';
 import { AuthGuard } from '@nestjs/passport';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Express } from 'express'; // Garante tipagem do Multer
 
 @UseGuards(AuthGuard('jwt'))
 @Controller('campaign')
@@ -9,23 +21,40 @@ export class CampaignController {
   constructor(private readonly campaignService: CampaignService) {}
 
   @Post('send')
-  async sendCampaign(@Request() req, @Body() body: { listName: string; templateId?: string; message?: string }) {
+  @UseInterceptors(FileInterceptor('file')) 
+  async sendCampaign(
+    @Request() req, 
+    // Atualizamos a definição do Body para aceitar os JSONs stringificados
+    @Body() body: { 
+        listName: string; 
+        templateId?: string; 
+        message?: string; 
+        variables?: string;      // Novo: Variáveis do template {"body":..., "buttons":...}
+        customButtons?: string;  // Novo: Botões de texto livre
+    },
+    @UploadedFile() file?: Express.Multer.File 
+  ) {
     const tenantId = req.user.tenantId;
 
+    // 1. Validação de Lista
     if (!body.listName) {
       throw new HttpException('Nome da lista é obrigatório', HttpStatus.BAD_REQUEST);
     }
 
-    // Validação: precisa de UM OU OUTRO
+    // 2. Validação de Conteúdo
     if (!body.templateId && !body.message) {
       throw new HttpException('Selecione um template ou escreva uma mensagem', HttpStatus.BAD_REQUEST);
     }
 
+    // 3. Encaminha TUDO para o Service (incluindo os novos campos)
     return this.campaignService.sendBulkMessage(
       tenantId,
       body.listName,
-      body.templateId, // Agora o Service vai aceitar que isso seja undefined
-      body.message     // Esse também
+      body.templateId,
+      body.message,
+      file,
+      body.variables,      // Passa a string JSON crua
+      body.customButtons   // Passa a string JSON crua
     );
   }
 }

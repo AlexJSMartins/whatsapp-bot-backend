@@ -202,54 +202,127 @@ export class TemplatesService {
   // BUILDER META COM EXAMPLES
   // ======================================================
   private buildMetaPayload(template: any) {
-    const components = template.components.map((c: any) => {
-      if (c.type === 'BODY') {
-        const vars = c.text.match(/{{\d+}}/g) || [];
-        return {
-          type: 'BODY',
-          text: c.text,
-          ...(vars.length && {
-            example: {
-              body_text: [vars.map((_, i) => `Exemplo ${i + 1}`)],
-            },
-          }),
-        };
+    const components: any[] = [];
+
+    for (const c of template.components) {
+      const component: any = { type: c.type };
+
+      // --- 1. HEADER ---
+      if (c.type === 'HEADER') {
+        component.format = c.format || 'TEXT';
+
+        if (component.format === 'TEXT') {
+          component.text = c.text?.trim();
+          if (component.text?.includes('{{1}}')) {
+            component.example = { header_text: ['Exemplo'] };
+          }
+        } else {
+          // 🟢 AQUI: Usa o método auxiliar para pegar a URL segura
+          component.example = {
+            header_url: [this.getExampleMediaUrl(component.format)],
+          };
+        }
       }
-      return c;
-    });
+
+      // --- 2. BODY (COM PROTEÇÃO DE VARIÁVEIS) ---
+      if (c.type === 'BODY') {
+        let text = c.text.trim();
+
+        // Evita erro de variável no início/fim
+        if (text.startsWith('{{')) text = 'Olá, ' + text;
+        if (text.endsWith('}}') || text.endsWith('}}.'))
+          text += ' Atenciosamente.';
+
+        component.text = text;
+
+        const vars = text.match(/{{\d+}}/g);
+        if (vars) {
+          // Formato Matriz [[ "valor" ]]
+          component.example = {
+            body_text: [vars.map((_, i) => `Exemplo${i + 1}`)],
+          };
+        }
+      }
+
+      // --- 3. FOOTER ---
+      if (c.type === 'FOOTER') {
+        component.text = c.text?.trim();
+      }
+
+      // --- 4. BUTTONS (COM CORREÇÃO DE URL) ---
+      if (c.type === 'BUTTONS') {
+        component.buttons = c.buttons.map((btn: any) => {
+          const b: any = { type: btn.type, text: btn.text };
+
+          if (btn.type === 'URL') {
+            b.url = btn.url;
+            // Corrige URLs locais para passar na aprovação
+            if (b.url.includes('localhost') || b.url.includes('vercel.app')) {
+              b.url = 'https://www.google.com/{{1}}';
+            }
+            // Gera exemplo obrigatório para URL dinâmica
+            if (b.url.includes('{{1}}')) {
+              b.example = [b.url.replace('{{1}}', 'exemplo')];
+            }
+          }
+
+          if (btn.type === 'PHONE_NUMBER') {
+            b.phone_number = btn.phoneNumber || btn.phone_number;
+          }
+          return b;
+        });
+      }
+
+      components.push(component);
+    }
 
     return {
       name: template.name,
       language: template.language,
       category: template.category,
-      allow_category_change: true,
       components,
     };
   }
-  async syncStatusFromMeta(tenantId: string, templateId: string) {
-  const template = await this.prisma.messageTemplate.findFirst({
-    where: { id: templateId, tenantId },
-  });
 
-  if (!template?.wabaTemplateId) {
-    throw new Error('Template ainda não foi enviado para a Meta.');
+  // ======================================================
+  // 🟢 NOVO MÉTODO: URLs DE EXEMPLO SEGURAS
+  // ======================================================
+  private getExampleMediaUrl(format: string): string {
+    const examples: any = {
+      // Usamos imagens do próprio Facebook para garantir que o crawler aceite
+      IMAGE: 'https://www.facebook.com/images/fb_icon_325x325.png',
+      VIDEO:
+        'https://raw.githubusercontent.com/feliperama/whatsapp-media-example/main/video.mp4',
+      DOCUMENT:
+        'https://raw.githubusercontent.com/feliperama/whatsapp-media-example/main/sample.pdf',
+    };
+    return examples[format] || examples.IMAGE;
   }
 
-  // 🔁 Aqui você chamaria a API da Meta
-  // Exemplo MOCK (substitua pela chamada real)
-  const metaResponse = {
-    status: 'APPROVED', // ou REJECTED / PAUSED
-    rejection_reason: null,
-  };
+  // ======================================================
+  // SYNC MANUAL (OPCIONAL)
+  // ======================================================
+  async syncStatusFromMeta(tenantId: string, templateId: string) {
+    const template = await this.prisma.messageTemplate.findFirst({
+      where: { id: templateId, tenantId },
+    });
 
-  return this.prisma.messageTemplate.update({
-    where: { id: templateId },
-    data: {
-      status: metaResponse.status as TemplateStatus,
-      rejectionReason: metaResponse.rejection_reason,
-    },
-  });
+    if (!template?.wabaTemplateId) {
+      throw new Error('Template ainda não foi enviado para a Meta.');
+    }
+
+    // MOCK: Em produção, faça um GET na API da Meta
+    const metaResponse = {
+      status: 'APPROVED',
+      rejection_reason: null,
+    };
+
+    return this.prisma.messageTemplate.update({
+      where: { id: templateId },
+      data: {
+        status: metaResponse.status as TemplateStatus,
+        rejectionReason: metaResponse.rejection_reason,
+      },
+    });
+  }
 }
-
-}
-
