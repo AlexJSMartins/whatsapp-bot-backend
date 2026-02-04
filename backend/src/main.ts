@@ -1,4 +1,6 @@
 // backend/src/main.ts
+import 'dotenv/config';
+
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
@@ -21,7 +23,7 @@ async function bootstrap() {
   // 3. Configuração do CORS Dinâmica
   app.enableCors({
     origin: allowedOrigins,
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });
 
@@ -33,7 +35,7 @@ async function bootstrap() {
   }));
 
   const port = process.env.PORT || 3000;
-  await app.listen(port, '0.0.0.0');
+  await app.listen(port, '127.0.0.1');
   console.log(`[Bootstrap] Servidor rodando na porta ${port}`);
 
 

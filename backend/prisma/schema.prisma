@@ -1,12 +1,14 @@
 // 1. Configuração do Cliente Prisma
 generator client {
   provider = "prisma-client-js"
+  
 }
 
 // 2. Configuração do Banco de Dados
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  
 }
 
 // 3. ENUMs

@@ -3,10 +3,17 @@ import { PrismaClient } from '@prisma/client';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit {
-  // Este serviço "herda" tudo do PrismaClient
+  constructor() {
+    super({
+      // Exibe erros e avisos no terminal da VPS para facilitar o monitoramento pelo PM2
+      log: ['error', 'warn'],
+      errorFormat: 'pretty',
+    });
+  }
 
-  // Isso garante que vamos conectar no banco assim que a aplicação iniciar
   async onModuleInit() {
+    // Força a conexão com o banco assim que o NestJS sobe o módulo
+    // Isso evita que a primeira requisição do usuário seja lenta por causa do "cold start" do Prisma
     await this.$connect();
   }
 }
