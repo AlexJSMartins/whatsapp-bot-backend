@@ -15,9 +15,12 @@ jobs:
           username: ${{ secrets.USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            cd /home/superfacilita/whatsapp-bot-backend/backend
-            git pull origin main
-            npm install
-            npx prisma generate
-            npm run build
+            
+            /home/superfacilita/backup.sh && \  # 1. FAZ O BACKUP DE SEGURANÇA
+            cd /home/superfacilita/whatsapp-bot-backend/backend && \
+            git fetch --all && \
+            git reset --hard origin/main && \ # Força a VPS a aceitar o que vem do GitHub
+            npm install && \
+            npx prisma generate && \
+            npm run build && \
             pm2 restart superfacilita-api
