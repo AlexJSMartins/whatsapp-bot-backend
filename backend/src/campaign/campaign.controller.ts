@@ -8,7 +8,9 @@ import {
   HttpException, 
   HttpStatus, 
   UseInterceptors, 
-  UploadedFile 
+  UploadedFile, 
+  Get,
+  Param
 } from '@nestjs/common';
 import { CampaignService } from './campaign.service';
 import { AuthGuard } from '@nestjs/passport';
@@ -19,6 +21,11 @@ import type { Express } from 'express'; // Garante tipagem do Multer
 @Controller('campaign')
 export class CampaignController {
   constructor(private readonly campaignService: CampaignService) {}
+
+  @Get('test-stress/:tenantId')
+async stressTest(@Param('tenantId') tenantId: string) {
+  return this.campaignService.injectTestMessages(tenantId);
+}
 
   @Post('send')
   @UseInterceptors(FileInterceptor('file')) 
@@ -57,4 +64,6 @@ export class CampaignController {
       body.customButtons   // Passa a string JSON crua
     );
   }
+
+  
 }

@@ -11,6 +11,8 @@ import { EventsGateway } from 'src/events/events.gateway';
 import { NotificationService } from 'src/notification/notification.service';
 import { Express } from 'express';
 import axios from 'axios';
+import { Queue } from 'bullmq';
+import { InjectQueue } from '@nestjs/bullmq';
 
 
 // =======================================================
@@ -41,6 +43,7 @@ export class WebhookService {
   server: any;
 
   constructor(
+    @InjectQueue('ai-queue') private aiQueue: Queue,
     private prisma: PrismaService,
     private geminiService: GeminiService,
     private storageService: StorageService,
@@ -380,95 +383,91 @@ export class WebhookService {
       let product = tenantProducts.find(p => p.id === conversationState.currentProductId);
       let actionTaken = false;
 
+      // 1. Identificação de Produto por Palavras-chave
       if (!product) {
         product = this.findProductByKeywords(userMessage.text, tenantProducts);
-        if (!product) product = this.findProductByKeywords(userMessage.text, tenantProducts);
-
         if (product) {
           conversationState.currentProductId = product.id;
           conversationState.status = 'IN_FUNNEL';
-          await this.prisma.contact.update({ where: { id: conversationId }, data: { currentProductId: product.id, status: 'IN_FUNNEL' } });
+          await this.prisma.contact.update({ 
+            where: { id: conversationId }, 
+            data: { currentProductId: product.id, status: 'IN_FUNNEL' } 
+          });
         }
       }
 
+      // 2. Verificação de Gatilhos de Funis Específicos
       const triggeredFunnels = product?.triggeredFunnels as any[];
       if (!actionTaken && triggeredFunnels) {
         for (const trigger of triggeredFunnels) {
-          const isMatch = trigger.trigger_keywords?.some((kw: string) => kw && userMessage.text.toLowerCase().includes(kw.toLowerCase()));
+          const isMatch = trigger.trigger_keywords?.some((kw: string) => 
+            kw && userMessage.text.toLowerCase().includes(kw.toLowerCase())
+          );
           if (isMatch) {
             this.logger.log(`[${conversationId}] Gatilho acionado: ${trigger.name}`);
             await markReadSuccess();
-            if (trigger.funnel) await this.executeFunnel(userId, conversationId, trigger.funnel, conversationState, tenantAccessToken, phoneNumberId);
+            if (trigger.funnel) {
+              await this.executeFunnel(userId, conversationId, trigger.funnel, conversationState, tenantAccessToken, phoneNumberId);
+            }
             actionTaken = true;
             break;
           }
         }
       }
 
+      // 3. Execução do Funil Principal de Vendas
       if (!actionTaken && product && conversationState.status === 'IN_FUNNEL' && !conversationState.mainFunnelExecuted) {
         const salesFunnel = product.salesFunnel as any[];
         if (salesFunnel && salesFunnel.length > 0) {
           await markReadSuccess();
           const introText = `Olá! Que bom que você se interessou pelo ${product.name}. \nPode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
+          
           await this.whatsappService.sendTextMessage(userId, introText, tenantAccessToken, phoneNumberId);
           await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: introText });
           await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
 
-          await this.prisma.contact.update({ where: { id: conversationId }, data: { status: 'WAITING_GEMINI', mainFunnelExecuted: true } });
+          await this.prisma.contact.update({ 
+            where: { id: conversationId }, 
+            data: { status: 'WAITING_GEMINI', mainFunnelExecuted: true } 
+          });
           actionTaken = true;
         }
       }
 
+      // 4. INTEGRAÇÃO COM FILA DE IA (O que mudou)
       if (!actionTaken) {
         if (!geminiApiKey) {
-          console.log("Sem chave Gemini. Mensagem permanecerá NÃO LIDA.");
+          this.logger.warn(`[${conversationId}] Mensagem recebida, mas Gemini API Key não configurada para este Tenant.`);
           return;
         }
 
-        let botResponseText: string | null = null;
+        // Em vez de processar o Gemini aqui e travar o webhook, enviamos para o Redis
+        await this.aiQueue.add('process-ai-response', {
+          tenantConfig: {
+            id: tenantConfig.id,
+            botName: tenantConfig.botName,
+            companyName: tenantConfig.companyName,
+            geminiApiKey: tenantConfig.geminiApiKey,
+            geminiPromptTemplate: tenantConfig.geminiPromptTemplate,
+            metaAccessToken: tenantConfig.metaAccessToken,
+            phoneNumberId: tenantConfig.phoneNumberId,
+          },
+          conversationState: {
+            id: conversationState.id,
+            waId: conversationState.waId,
+            name: conversationState.name,
+            currentProductId: conversationState.currentProductId,
+          },
+          userMessage,
+          wamidToMarkRead,
+          productData: this.buildProductDataString(product)
+        }, {
+          attempts: 3,
+          backoff: 2000,
+          removeOnComplete: true
+        });
 
-        try {
-          const historyForGemini: Content[] = (conversationState.messages || []).map((msg: Message) => ({
-            role: msg.role === 'USER' ? 'user' : 'model',
-            parts: [{ text: msg.body }],
-          }));
-
-          const productData = this.buildProductDataString(product);
-          const finalSystemPrompt = tenantConfig.geminiPromptTemplate
-            ?.replace(/\${botName}/g, tenantConfig.botName || 'Assistente')
-            ?.replace(/\${companyName}/g, tenantConfig.companyName || 'Empresa')
-            ?.replace(/\${productData}/g, productData) || 'Seja útil.';
-
-          const geminiMessage: MessagePart = {
-            type: (userMessage.type as MessagePart['type']) || 'text',
-            text: userMessage.text,
-            mediaUrl: userMessage.mediaUrl || undefined,
-            mimeType: userMessage.mimeType || undefined,
-            rawData: userMessage.rawData || undefined,
-          };
-
-          botResponseText = await this.geminiService.getGeminiResponse(
-            finalSystemPrompt,
-            historyForGemini,
-            geminiMessage,
-            geminiApiKey,
-          );
-
-        } catch (error) {
-          this.logger.error(`[${conversationId}] ❌ ERRO FATAL NO GEMINI.`, error);
-          botResponseText = null;
-        }
-
-        if (botResponseText) {
-          await markReadSuccess();
-          await this.whatsappService.sendTextMessage(userId, botResponseText, tenantAccessToken, phoneNumberId);
-          await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: botResponseText });
-
-          await this.prisma.message.updateMany({
-            where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
-            data: { status: 'respondido' }
-          });
-        }
+        this.logger.log(`[${conversationId}] 🤖 Mensagem enviada para a fila de IA (BullMQ).`);
       }
 
     } catch (error) {

@@ -3,13 +3,15 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
 import { WhatsappService } from 'src/utils/whatsapp/whatsapp.service';
 import { StorageService } from 'src/utils/storage/storage.service';
-
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 @Injectable()
 export class CampaignService {
   private readonly logger = new Logger(CampaignService.name);
   private readonly metaApiVersion: string;
 
   constructor(
+    @InjectQueue('campaign-queue') private campaignQueue: Queue,
     private prisma: PrismaService,
     private configService: ConfigService,
     private whatsappService: WhatsappService,
@@ -100,58 +102,57 @@ export class CampaignService {
   }
 
   // --- FILA DE ENVIO ---
-  private async processCampaign(
+ private async processCampaign(
     contacts: any[], 
     phoneId: string, 
     token: string, 
     template: any, 
     textBody: string, 
     mediaId: string | null, 
-    mediaType: string | undefined, // Novo
+    mediaType: string | undefined,
     publicUrl: string | null,
     variables: any,
     customButtons: any[]
   ) {
-    this.logger.log(`Iniciando envio. Tipo Mídia: ${mediaType || 'Nenhum'}`);
+    this.logger.log(`Adicionando ${contacts.length} mensagens à fila de disparo.`);
 
-    for (const contact of contacts) {
+    const jobs = contacts.map(contact => {
       const payload = this.buildPayload(
         contact.waId, 
         template, 
         textBody, 
         contact.name, 
         mediaId, 
-        mediaType, // Passa o tipo
+        mediaType, 
         variables, 
         customButtons
       );
 
-      try {
-        await this.whatsappService['sendMessagePayload'](payload, token, phoneId);
+      return {
+        name: 'send-mass-message',
+        data: {
+          to: contact.waId,
+          contactId: contact.id,
+          payload,
+          token,
+          phoneId,
+          templateName: template?.name,
+          bodyForHistory: template ? `[Template: ${template.name}]` : textBody,
+          mediaUrl: publicUrl,
+          messageType: template ? 'template' : (customButtons.length > 0 ? 'interactive' : (mediaType ? mediaType.toLowerCase() : 'text')),
+        },
+        opts: {
+          attempts: 3, // Tenta 3 vezes se a Meta der erro
+          backoff: 1000, // Espera 1s entre tentativas
+        }
+      };
+    });
 
-        await this.prisma.message.create({
-          data: {
-            body: template ? `[Template: ${template.name}]` : textBody,
-            role: 'MODEL',
-            status: 'sent',
-            mediaUrl: publicUrl,
-            isTemplate: !!template,
-            templateName: template?.name,
-            contactId: contact.id,
-            // Salva o tipo correto no banco
-            type: template ? 'template' : (customButtons.length > 0 ? 'interactive' : (mediaType ? mediaType.toLowerCase() : 'text')),
-          },
-        });
-
-        await new Promise(resolve => setTimeout(resolve, 200)); 
-      } catch (error: any) {
-        this.logger.error(`❌ Falha ao enviar para ${contact.waId}: ${JSON.stringify(error.response?.data || error.message)}`);
-      }
-    }
-    this.logger.log('Campanha finalizada.');
+    await this.campaignQueue.addBulk(jobs);
+    this.logger.log('Todos os disparos foram agendados no Redis.');
   }
 
-  // --- CONSTRUTOR DE PAYLOAD (CORRIGIDO PARA VÍDEO/DOC) ---
+  // --- CONSTRUTOR DE PAYLOAD  ---
   private buildPayload(
     to: string, 
     template: any, 
@@ -295,4 +296,29 @@ export class CampaignService {
       }
     };
   }
+
+  // Método temporário para teste de estresse
+async injectTestMessages(tenantId: string) {
+  this.logger.log(`🚀 Injetando 10 mensagens de teste para o tenant: ${tenantId}`);
+
+  const testJobs = Array.from({ length: 10 }).map((_, i) => ({
+    name: 'send-mass-message',
+    data: {
+      to: `55119999999${i}`, // Números fictícios 0 a 9
+      contactId: `test-id-${i}`,
+      payload: { text: `Mensagem de teste número ${i + 1}` }, // Simula o payload da Meta
+      token: 'fake-token',
+      phoneId: 'fake-phone-id',
+      bodyForHistory: `Teste de Carga ${i + 1}`,
+      messageType: 'text',
+    },
+    opts: {
+      attempts: 3,
+      backoff: 1000,
+    }
+  }));
+
+  await this.campaignQueue.addBulk(testJobs);
+  return { status: '10 mensagens injetadas no Redis!' };
+}
 }

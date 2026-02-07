@@ -5,11 +5,11 @@ import { PrismaService } from './prisma/prisma.service';
 import { PrismaModule } from './prisma/prisma.module';
 import { TenantModule } from './tenant/tenant.module';
 import { UserModule } from './user/user.module';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthModule } from './auth/auth.module';
 import { ContactModule } from './contact/contact.module';
 import { MessageModule } from './message/message.module';
-import { WebhookModule } from './webhook/webhook.module'; 
+import { WebhookModule } from './webhook/webhook.module';
 import { BotActionsModule } from './bot-actions/bot-actions.module';
 import { UtilsModule } from './utils/utils.module';
 import { EventsModule } from './events/events.module';
@@ -22,11 +22,24 @@ import { EmailService } from './email/email.service';
 import { TemplatesModule } from './templates/templates.module';
 import { SaasPlansModule } from './saas-plans/saas-plans.module';
 import { CampaignModule } from './campaign/campaign.module';
+import { BullModule } from '@nestjs/bullmq';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+    }),
+    // Configuração do BullMQ para usar Redis, lendo as variáveis do .env
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        connection: {
+          // Ele tenta ler REDIS_HOST do .env. Se não achar, usa '127.0.0.1' por padrão.
+          host: configService.get<string>('REDIS_HOST') || '127.0.0.1',
+          port: configService.get<number>('REDIS_PORT') || 6379,
+        },
+      }),
     }),
     PrismaModule,
     TenantModule,
@@ -49,4 +62,4 @@ import { CampaignModule } from './campaign/campaign.module';
   controllers: [AppController, KiwifyController],
   providers: [AppService, PrismaService, EmailService],
 })
-export class AppModule {}
+export class AppModule { }

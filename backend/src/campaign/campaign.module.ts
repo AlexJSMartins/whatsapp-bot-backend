@@ -6,9 +6,14 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { WhatsappService } from 'src/utils/whatsapp/whatsapp.service';
 import { StorageService } from 'src/utils/storage/storage.service';
 import { ConfigModule, ConfigService } from '@nestjs/config'; 
+import { BullModule } from '@nestjs/bullmq';
+import { CampaignProcessor } from './campaign.processor';
 
 @Module({
   imports: [
+    BullModule.registerQueue({
+      name: 'campaign-queue', // Nome deve ser igual ao do Processor
+    }),
     HttpModule,
     ConfigModule, 
   ],
@@ -19,6 +24,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
     WhatsappService, 
     StorageService,
     ConfigService, 
+    CampaignProcessor,
   ],
 })
 export class CampaignModule {}
