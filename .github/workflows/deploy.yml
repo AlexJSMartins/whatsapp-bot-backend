@@ -15,12 +15,28 @@ jobs:
           username: ${{ secrets.USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
+            # 1. FAZ O BACKUP DE SEGURANÇA
+            /home/superfacilita/backup.sh
             
-            /home/superfacilita/backup.sh && \  # 1. FAZ O BACKUP DE SEGURANÇA
-            cd /home/superfacilita/whatsapp-bot-backend/backend && \
-            git fetch --all && \
-            git reset --hard origin/main && \ # Força a VPS a aceitar o que vem do GitHub
-            npm install && \
-            npx prisma generate && \
-            npm run build && \
+            # 2. ENTRA NA PASTA DO BACKEND
+            cd /home/superfacilita/whatsapp-bot-backend/backend
+            
+            # 3. SINCRONIZAÇÃO ATÔMICA COM GITHUB
+            # Limpa arquivos temporários ou lixo local
+            git clean -fd
+            # Busca as novidades
+            git fetch --all
+            # Força a VPS a ficar exatamente igual ao GitHub
+            git reset --hard origin/main
+            
+            # 4. ATUALIZAÇÃO DE DEPENDÊNCIAS E BANCO
+            npm install
+            npx prisma generate
+            
+            # 5. COMPILAÇÃO E RESTART
+            npm run build
+            
+            # Reinicia o processo no PM2 para aplicar o novo código
             pm2 restart superfacilita-api
+            
+            echo "✅ Deploy do Backend concluído e PM2 reiniciado!"
