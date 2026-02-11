@@ -18,26 +18,17 @@ jobs:
             # 1. FAZ O BACKUP DE SEGURANÇA
             /home/superfacilita/backup.sh
             
-            # Ir para a pasta
             cd /home/superfacilita/whatsapp-bot-backend/backend
             
-            echo "📍 Localização atual: $(pwd)"
-            echo "📜 Commit ANTES do update:"
-            git log -1 --oneline
+            # 1. Configura o Git para ignorar permissões de arquivos (evita erros de 'dubious ownership')
+            git config --global --add safe.directory /home/superfacilita/whatsapp-bot-backend/backend
             
-            # Forçar atualização
-            git fetch origin main
+            # 2. Força a atualização (Agora sem pedir senha)
+            git fetch --all
             git reset --hard origin/main
             
-            echo "📜 Commit DEPOIS do update:"
-            git log -1 --oneline
-            
-            # Instalação e Build
+            # 3. O resto do seu processo de Build...
             npm install
             npx prisma generate
             npm run build
-            
-            # Restart
-            pm2 restart superfacilita-api || pm2 start dist/main.js --name superfacilita-api
-            
-            echo "✅ Processo finalizado."
+            pm2 restart superfacilita-api
