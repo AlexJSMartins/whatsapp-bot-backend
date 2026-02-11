@@ -61,7 +61,7 @@ export class CampaignProcessor extends WorkerHost {
         `❌ Falha no disparo para ${to}: ${JSON.stringify(error.response?.data || error.message)}`
       );
       
-      // Lançar o erro faz o BullMQ tentar novamente (conforme configuramos no Service)
+      // Lançar o erro faz o BullMQ tentar novamente (conforme configurado no Service)
       throw error;
     }
   }

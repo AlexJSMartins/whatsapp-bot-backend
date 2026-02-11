@@ -17,7 +17,7 @@ export class CampaignService {
     private whatsappService: WhatsappService,
     private storageService: StorageService,
   ) {
-    this.metaApiVersion = this.configService.get<string>('META_API_VERSION') || 'v19.0';
+    this.metaApiVersion = this.configService.get<string>('META_API_VERSION') || 'v24.0';
   }
 
   // --- ENTRY POINT ---
@@ -29,7 +29,7 @@ export class CampaignService {
     file?: Express.Multer.File,
     variablesString?: string, 
     customButtonsString?: string,
-    // ADICIONEI ESTE PARÂMETRO NO CONTROLLER, ELE PRECISA CHEGAR AQUI
+    // Novo parâmetro para o tipo de mídia (IMAGE, VIDEO, DOCUMENT)
     mediaTypeInput?: string 
   ) {
     const tenant = await this.prisma.tenant.findUnique({
@@ -89,7 +89,7 @@ export class CampaignService {
       templateData, 
       messageBody || '', 
       mediaId, 
-      finalMediaType, // Passa o tipo correto
+      finalMediaType, // Passa o tipo de mídia detectado
       publicUrl,
       variables,
       customButtons

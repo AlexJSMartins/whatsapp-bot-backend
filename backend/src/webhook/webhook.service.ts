@@ -175,6 +175,9 @@ export class WebhookService {
         // SALVA NO BANCO
         const savedMsg = await this.saveMessage(contact.id, 'USER', userMessage, wamid);
 
+
+        this.eventsGateway.emitNewMessage(contact.id, savedMsg);
+
         this.eventsGateway.emitContactUpdate({
           id: contact.id,
           lastMessageAt: new Date(),
@@ -606,18 +609,6 @@ export class WebhookService {
 
   private buildProductDataString(product: any) {
     return product ? `Produto: ${product.name}` : '';
-  }
-
-  private emittedMessages = new Set<string>();
-
-  emitNewMessage(contactId: string, message: Message) {
-    if (this.emittedMessages.has(message.id)) return;
-    this.emittedMessages.add(message.id);
-
-    this.server.emit('message:new', {
-      contactId,
-      message,
-    });
   }
 
 
