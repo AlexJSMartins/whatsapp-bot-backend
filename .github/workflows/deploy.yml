@@ -18,25 +18,26 @@ jobs:
             # 1. FAZ O BACKUP DE SEGURANÇA
             /home/superfacilita/backup.sh
             
-            # 2. ENTRA NA PASTA DO BACKEND
+            # Ir para a pasta
             cd /home/superfacilita/whatsapp-bot-backend/backend
             
-            # 3. SINCRONIZAÇÃO ATÔMICA COM GITHUB
-            # Limpa arquivos temporários ou lixo local
-            git clean -fd
-            # Busca as novidades
-            git fetch --all
-            # Força a VPS a ficar exatamente igual ao GitHub
+            echo "📍 Localização atual: $(pwd)"
+            echo "📜 Commit ANTES do update:"
+            git log -1 --oneline
+            
+            # Forçar atualização
+            git fetch origin main
             git reset --hard origin/main
             
-            # 4. ATUALIZAÇÃO DE DEPENDÊNCIAS E BANCO
+            echo "📜 Commit DEPOIS do update:"
+            git log -1 --oneline
+            
+            # Instalação e Build
             npm install
             npx prisma generate
-            
-            # 5. COMPILAÇÃO E RESTART
             npm run build
             
-            # Reinicia o processo no PM2 para aplicar o novo código
-            pm2 restart superfacilita-api
+            # Restart
+            pm2 restart superfacilita-api || pm2 start dist/main.js --name superfacilita-api
             
-            echo "✅ Deploy do Backend concluído e PM2 reiniciado!"
+            echo "✅ Processo finalizado."
