@@ -29,8 +29,9 @@ export class CampaignService {
     file?: Express.Multer.File,
     variablesString?: string, 
     customButtonsString?: string,
-    // Novo parâmetro para o tipo de mídia (IMAGE, VIDEO, DOCUMENT)
-    mediaTypeInput?: string 
+    // Parâmetro para o tipo de mídia (IMAGE, VIDEO, DOCUMENT)
+    mediaTypeInput?: string,
+    headerText?: string
   ) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -92,7 +93,9 @@ export class CampaignService {
       finalMediaType, // Passa o tipo de mídia detectado
       publicUrl,
       variables,
-      customButtons
+      customButtons,
+      headerText
+      
     );
 
     return { 
@@ -112,7 +115,8 @@ export class CampaignService {
     mediaType: string | undefined,
     publicUrl: string | null,
     variables: any,
-    customButtons: any[]
+    customButtons: any[],
+    headerText?: string
   ) {
     this.logger.log(`Adicionando ${contacts.length} mensagens à fila de disparo.`);
 
@@ -125,7 +129,9 @@ export class CampaignService {
         mediaId, 
         mediaType, 
         variables, 
-        customButtons
+        customButtons,
+        headerText,
+
       );
 
       return {
@@ -140,6 +146,7 @@ export class CampaignService {
           bodyForHistory: template ? `[Template: ${template.name}]` : textBody,
           mediaUrl: publicUrl,
           messageType: template ? 'template' : (customButtons.length > 0 ? 'interactive' : (mediaType ? mediaType.toLowerCase() : 'text')),
+          headerText: headerText || undefined,
         },
         opts: {
           attempts: 3, // Tenta 3 vezes se a Meta der erro
@@ -161,7 +168,8 @@ export class CampaignService {
     mediaId: string | null,
     mediaType: string | undefined,
     variables: any, 
-    customButtons: any[] 
+    customButtons: any[],
+    headerText?: string, 
   ) {
     // ============================================================
     // CENÁRIO 1: MENSAGEM DE TEXTO LIVRE
@@ -192,6 +200,12 @@ export class CampaignService {
             [typeLower]: { id: mediaId }
              // Se for documento, pode adicionar filename aqui se quiser
           };
+        } else if (headerText) {
+          // Adiciona o cabeçalho de texto
+          interactive.header = {
+            type: "text",
+            text: headerText
+          };
         }
 
         return {
@@ -221,7 +235,7 @@ export class CampaignService {
         messaging_product: 'whatsapp',
         to,
         type: 'text',
-        text: { body: textBody.replace('{{1}}', contactName || 'Cliente') }
+        text: { body: (headerText ? `*${headerText}*\n\n` : '') + textBody.replace('{{1}}', contactName || 'Cliente') }
       };
     }
 

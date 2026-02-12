@@ -21,7 +21,7 @@ import type { Express } from 'express'; // Garante tipagem do Multer
 @Controller('campaign')
 export class CampaignController {
   constructor(private readonly campaignService: CampaignService) {}
-
+// Rota de teste para injetar mensagens e simular estresse
   @Get('test-stress/:tenantId')
 async stressTest(@Param('tenantId') tenantId: string) {
   return this.campaignService.injectTestMessages(tenantId);
@@ -38,6 +38,7 @@ async stressTest(@Param('tenantId') tenantId: string) {
         message?: string; 
         variables?: string;      // Novo: Variáveis do template {"body":..., "buttons":...}
         customButtons?: string;  // Novo: Botões de texto livre
+        headerText?: string;
     },
     @UploadedFile() file?: Express.Multer.File 
   ) {
@@ -60,8 +61,10 @@ async stressTest(@Param('tenantId') tenantId: string) {
       body.templateId,
       body.message,
       file,
-      body.variables,      // Passa a string JSON crua
-      body.customButtons   // Passa a string JSON crua
+      body.variables,      
+      body.customButtons ,  
+      undefined, // Passa undefined para backward compatibility
+      body.headerText  // Passa o headerText
     );
   }
 
