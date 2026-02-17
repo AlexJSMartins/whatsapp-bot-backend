@@ -11,6 +11,7 @@ import { LocalStrategy } from './strategies/local.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { WhatsappSessionModule } from 'src/whatsapp-session/whatsapp-session.module';
 import { WhatsappAuthService } from './whatsapp-auth.service';
+import { EmailModule } from 'src/email/email.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { WhatsappAuthService } from './whatsapp-auth.service';
     UserModule, //  Adicionamos o UserModule (para usar o UserService)
     ConfigModule, //  Adicionamos o ConfigModule (para ler o JWT_SECRET)
     WhatsappSessionModule,
+    EmailModule, //  Adicionamos o EmailModule (para usar o EmailService)
 
     //  Configuração do JWT
     JwtModule.registerAsync({

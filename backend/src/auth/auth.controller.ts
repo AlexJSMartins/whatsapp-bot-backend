@@ -5,12 +5,14 @@ import { SignUpDto } from './dto/signup.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { LoginDto } from './dto/login.dto';
 import { WhatsappAuthService } from './whatsapp-auth.service';
+import { EmailService } from 'src/email/email.service';
 
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
-    private readonly whatsappAuthService: WhatsappAuthService
+    private readonly whatsappAuthService: WhatsappAuthService,
+    private readonly emailService: EmailService
   ) {}
 
   // ---
@@ -19,16 +21,23 @@ export class AuthController {
   @Post('signup')
   async signup(
     @Body() body: any, 
-    @Headers('painel-adm') secret: string // ⬅️ Exige a chave mestra no Header!
+    @Headers('painel-adm') secret: string
   ) {
-    // Validação da Chave Mestra
     if (secret !== process.env.ADMIN_SECRET_KEY) {
       throw new UnauthorizedException('Criação de contas bloqueada. Use o Painel Admin.');
     }
 
-    return this.authService.signUp(body);
-  }
+    const newUser = await this.authService.signUp(body);
 
+    try {
+      // ⬅️ CHAME DIRETAMENTE o EmailService
+      await this.emailService.sendWelcomeEmail(body.email, body.name, body.password);
+    } catch (e) {
+      console.error('Usuário criado, mas erro ao enviar email:', e.message);
+    }
+
+    return newUser;
+  }
   // ---
   // ROTA DE LOGIN (PÚBLICA)
   // ---

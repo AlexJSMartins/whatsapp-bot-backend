@@ -1,3 +1,4 @@
+// backend/src/email/email.service.ts
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 
