@@ -1,25 +1,36 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 
 @Injectable()
-export class EmailService {
-  private transporter;
+export class EmailService implements OnModuleInit {
+  private transporter: nodemailer.Transporter;
 
   constructor() {
     this.transporter = nodemailer.createTransport({
-      host: process.env.EMAIL_HOST || 'smtp.titan.email', // Host do Titan
-      port: Number(process.env.EMAIL_PORT) || 465,        // Porta SSL
-      secure: false, // TRUE para porta 465, FALSE para porta 587
+      host: 'smtp.titan.email',
+      port: 587,
+      secure: false, // STARTTLS (OBRIGATÓRIO na 587)
       auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
+        user: process.env.EMAIL_USER, // email COMPLETO
+        pass: process.env.EMAIL_PASS, // senha do Titan
       },
-      // Configurações extras para evitar problemas de certificado em dev
       tls: {
-        ciphers: 'SSLv3',
-        rejectUnauthorized: false
-      }
+        rejectUnauthorized: false,
+      },
     });
+  }
+
+  /**
+   * Executa automaticamente quando o módulo sobe
+   * Ideal para detectar erro de credencial na inicialização
+   */
+  async onModuleInit() {
+    try {
+      await this.transporter.verify();
+      console.log('✅ SMTP READY - Titan conectado com sucesso');
+    } catch (error) {
+      console.error('❌ SMTP ERROR - Falha ao conectar no Titan:', error);
+    }
   }
 
   async sendWelcomeEmail(email: string, name: string, password: string) {
