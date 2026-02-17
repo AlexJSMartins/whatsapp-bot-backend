@@ -9,15 +9,17 @@ export class EmailService implements OnModuleInit {
     this.transporter = nodemailer.createTransport({
       host: 'smtp.titan.email',
       port: 587,
-      secure: false, // STARTTLS (OBRIGATÓRIO na 587)
+      secure: false,
       auth: {
-        user: process.env.EMAIL_USER, // email COMPLETO
-        pass: process.env.EMAIL_PASS, // senha do Titan
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
       },
+      authMethod: 'LOGIN', 
       tls: {
         rejectUnauthorized: false,
       },
     });
+
   }
 
   /**
