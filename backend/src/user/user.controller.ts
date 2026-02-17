@@ -7,34 +7,48 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { AuthGuard } from '@nestjs/passport';
 
-
-@UseGuards(AuthGuard('jwt')) 
 @Controller('user')
 export class UserController {
   constructor(
-    private readonly userService: UserService, 
-    private readonly notificationService: NotificationService) {}
-  
+    private readonly userService: UserService,
+    private readonly notificationService: NotificationService
+  ) { }
 
+  // ==========================================
+  //  ROTAS PÚBLICAS (NÃO PRECISAM DE JWT)
+  // ==========================================
+
+  @Post('forgot-password')
+  async forgotPassword(@Body('email') email: string) {
+    return this.userService.forgotPassword(email);
+  }
+
+  @Patch('reset-password')
+  async resetPassword(@Body() body: any) {
+    return this.userService.resetPassword(body.token, body.newPassword);
+  }
+
+
+  // ==========================================
+  //  ROTAS PRIVADAS (PRECISAM DE JWT)
+  // ==========================================
+
+  @UseGuards(AuthGuard('jwt')) // Agora o Guard fica em cima de cada rota individualmente
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
     return this.userService.create(createUserDto);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Patch('fcm-token')
   saveToken(@Req() req, @Body() body: { token: string }) {
-    // Usa o ID do usuário logado
     return this.notificationService.saveToken(req.user.userId, body.token);
   }
-
-  // PATCH /user/change-password
 
   @UseGuards(AuthGuard('jwt'))
   @Patch('change-password')
   async changePassword(@Req() req, @Body() body: any) {
-    // Blindagem: pega o ID não importa como a Strategy devolveu
     const userId = req.user['userId'] || req.user['id'] || req.user['sub'];
-
     return this.userService.changePassword(
       userId,
       body.currentPassword,
@@ -42,25 +56,27 @@ export class UserController {
     );
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Get()
   findAll() {
     return this.userService.findAll();
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.userService.findOne(id);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Patch(':id')
   update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
     return this.userService.update(id, updateUserDto);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.userService.remove(id);
   }
-  
 }
-

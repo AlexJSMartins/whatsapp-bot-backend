@@ -132,6 +132,9 @@ model User {
   passwordHash String
   fcmToken     String? @map("fcm_token")
 
+  resetPasswordToken   String?
+  resetPasswordExpires DateTime?
+
   tenant   Tenant @relation(fields: [tenantId], references: [id])
   tenantId String @map("tenant_id")
 

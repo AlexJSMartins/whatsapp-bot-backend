@@ -11,8 +11,8 @@ export class EmailService {
       port: Number(process.env.EMAIL_PORT) || 465,        // Porta SSL
       secure: false, // TRUE para porta 465, FALSE para porta 587
       auth: {
-        user: process.env.EMAIL_USER, 
-        pass: process.env.EMAIL_PASS, 
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
       },
       // Configurações extras para evitar problemas de certificado em dev
       tls: {
@@ -23,40 +23,109 @@ export class EmailService {
   }
 
   async sendWelcomeEmail(email: string, name: string, password: string) {
-    const loginUrl = "https://painel-bot-whatsapp.vercel.app/login";
+    const loginUrl = "https://superfacilita.com/login"; // URL atualizada para o seu domínio
+    const appUrl = "https://superfacilita.com/app"; // Link para a seção do app
 
     const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px;">
-        <h2 style="color: #2563EB; text-align: center;">Bem-vindo ao BotAlex! 🚀</h2>
-        <p>Olá, <strong>${name}</strong>!</p>
-        <p>Seu pagamento foi confirmado e sua conta já está ativa.</p>
+      <div style="background-color: #0F172A; font-family: 'Inter', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; color: #F8FAFC; border-radius: 16px;">
         
-        <div style="background-color: #f3f4f6; padding: 15px; border-radius: 8px; margin: 20px 0;">
-          <p style="margin: 5px 0;"><strong>📧 Login:</strong> ${email}</p>
-          <p style="margin: 5px 0;"><strong>🔑 Senha Provisória:</strong> ${password}</p>
+        <div style="text-align: center; margin-bottom: 30px;">
+          <img src="https://superfacilita.com/logo.png" alt="Super Facilita Chat" style="width: 80px; height: auto; margin-bottom: 10px;">
+          <h1 style="color: #FFFFFF; font-size: 20px; font-weight: 800; margin: 0; letter-spacing: -0.5px; text-transform: uppercase;">
+            Super <span style="color: #F97316;">Facilita</span> Chat
+          </h1>
         </div>
 
-        <p style="text-align: center;">
-          <a href="${loginUrl}" style="background-color: #2563EB; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Acessar Painel Agora</a>
-        </p>
+        <div style="background-color: #1E293B; padding: 30px; border-radius: 12px; border: 1px solid #334155;">
+          <h2 style="color: #FFFFFF; font-size: 24px; margin-top: 0;">Olá, ${name.split(' ')[0]}! 🚀</h2>
+          <p style="color: #94A3B8; line-height: 1.6;">Seu acesso à plataforma definitiva de automação de WhatsApp foi liberado. Estamos felizes em ter você conosco!</p>
+          
+          <div style="background-color: #0F172A; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #F97316/20;">
+            <p style="margin: 0 0 10px 0; font-size: 14px; color: #94A3B8;">Suas credenciais de acesso:</p>
+            <p style="margin: 5px 0; font-size: 16px;"><strong>📧 E-mail:</strong> <span style="color: #F97316;">${email}</span></p>
+            <p style="margin: 5px 0; font-size: 16px;"><strong>🔑 Senha:</strong> <span style="color: #F97316;">${password}</span></p>
+          </div>
 
-        <p style="font-size: 12px; color: #666; margin-top: 30px; text-align: center;">
-          Recomendamos que você troque sua senha no primeiro acesso.
+          <div style="text-align: center; margin-top: 30px;">
+            <a href="${loginUrl}" style="background-color: #F97316; color: #0F172A; padding: 14px 28px; text-decoration: none; border-radius: 10px; font-weight: 900; display: inline-block; transition: all 0.3s shadow: 0 4px 15px rgba(249, 115, 22, 0.3);">
+              ACESSAR PAINEL DESKTOP
+            </a>
+            <div style="margin-top: 15px;">
+              <a href="${appUrl}" style="color: #F97316; text-decoration: none; font-size: 14px; font-weight: 700;">
+                📲 Baixar App para Celular
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <p style="font-size: 12px; color: #64748B; margin-top: 30px; text-align: center; line-height: 1.5;">
+          <strong>Dica:</strong> Recomendamos alterar sua senha no primeiro acesso para garantir sua segurança.<br>
+          © 2026 Super Facilita Chat - Tecnologia em Atendimento.
         </p>
       </div>
     `;
 
     try {
       await this.transporter.sendMail({
-        // ⚠️ ATENÇÃO AQUI: O remetente deve ser o mesmo do EMAIL_USER
-        from: `"Equipe BotAlex" <${process.env.EMAIL_USER}>`, 
+        from: `"Super Facilita Chat" <${process.env.EMAIL_USER}>`,
         to: email,
-        subject: '🚀 Seu Acesso Chegou! - BotAlex',
+        subject: '🚀 Seu Acesso Chegou! - Bem-vindo ao Super Facilita Chat',
         html: html,
       });
-      console.log(`✅ Email enviado com sucesso para ${email} via Titan`);
+      console.log(`✅ Email enviado com sucesso para ${email}`);
     } catch (error) {
       console.error('❌ Erro ao enviar email:', error);
+    }
+  }
+
+  async sendPasswordResetEmail(email: string, name: string, resetLink: string) {
+    const html = `
+      <div style="background-color: #0F172A; font-family: 'Inter', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; color: #F8FAFC; border-radius: 16px;">
+        
+        <div style="text-align: center; margin-bottom: 30px;">
+          <img src="https://superfacilita.com/logo.png" alt="Super Facilita Chat" style="width: 80px; height: auto; margin-bottom: 10px;">
+          <h1 style="color: #FFFFFF; font-size: 20px; font-weight: 800; margin: 0; letter-spacing: -0.5px; text-transform: uppercase;">
+            Super <span style="color: #F97316;">Facilita</span> Chat
+          </h1>
+        </div>
+
+        <div style="background-color: #1E293B; padding: 30px; border-radius: 12px; border: 1px solid #334155;">
+          <h2 style="color: #FFFFFF; font-size: 24px; margin-top: 0;">Olá, ${name.split(' ')[0]}! 🔒</h2>
+          <p style="color: #94A3B8; line-height: 1.6; font-size: 16px;">Recebemos uma solicitação para redefinir a senha da sua conta no <strong>Super Facilita Chat</strong>.</p>
+          
+          <p style="color: #94A3B8; line-height: 1.6; font-size: 16px;">Se foi você quem fez a solicitação, clique no botão abaixo para criar uma nova senha com segurança:</p>
+
+          <div style="text-align: center; margin: 35px 0;">
+            <a href="${resetLink}" style="background-color: #F97316; color: #0F172A; padding: 14px 28px; text-decoration: none; border-radius: 10px; font-weight: 900; display: inline-block; transition: all 0.3s; box-shadow: 0 4px 15px rgba(249, 115, 22, 0.3);">
+              CRIAR NOVA SENHA
+            </a>
+          </div>
+
+          <div style="background-color: #0F172A; padding: 15px; border-radius: 8px; border-left: 4px solid #F97316;">
+            <p style="margin: 0; font-size: 13px; color: #94A3B8; line-height: 1.5;">
+              <strong>Importante:</strong> Este link é temporário e <span style="color: #F8FAFC;">expira em 1 hora</span>. 
+              Se você não solicitou essa alteração, por favor, ignore este e-mail. Nenhuma mudança será feita na sua conta.
+            </p>
+          </div>
+
+        </div>
+
+        <p style="font-size: 12px; color: #64748B; margin-top: 30px; text-align: center; line-height: 1.5;">
+          © 2026 Super Facilita Chat - Tecnologia em Atendimento.
+        </p>
+      </div>
+    `;
+
+    try {
+      await this.transporter.sendMail({
+        from: `"Super Facilita Suporte" <${process.env.EMAIL_USER}>`,
+        to: email,
+        subject: '🔒 Redefinição de Senha - Super Facilita Chat',
+        html: html,
+      });
+      console.log(`✅ Email de recuperação enviado com sucesso para ${email}`);
+    } catch (error) {
+      console.error('❌ Erro ao enviar email de recuperação:', error);
     }
   }
 }

@@ -12,7 +12,7 @@ export class TenantController {
   
   constructor(
     private readonly tenantService: TenantService,
-    private readonly prisma: PrismaService // <--- ADICIONE ESTA LINHA AQUI
+    private readonly prisma: PrismaService 
   ) {}
 
   @Post()

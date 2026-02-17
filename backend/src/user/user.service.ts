@@ -6,13 +6,15 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
+import { EmailService } from 'src/email/email.service';
 
 @Injectable()
 export class UserService {
   // Defina o custo do "hash" (salt rounds)
   private readonly saltRounds = 10;
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private emailService: EmailService) {}
 
   // ---
   // FUNÇÃO AUXILIAR PARA REMOVER A SENHA DA RESPOSTA
@@ -139,5 +141,75 @@ export class UserService {
     });
 
     return { message: 'Senha alterada com sucesso' };
+  }
+
+
+  // ---
+  // SOLICITAR RECUPERAÇÃO DE SENHA (FORGOT PASSWORD)
+  // ---
+  async forgotPassword(email: string) {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    
+    // Por segurança, se o email não existir, não damos erro. 
+    // Fingimos que deu certo para evitar que hackers testem quais emails existem no sistema.
+    if (!user) return { message: 'Se o e-mail existir, um link de recuperação será enviado.' };
+
+    // 1. Gera um token aleatório de 32 bytes em hexadecimal
+    const resetToken = randomBytes(32).toString('hex');
+    
+    // 2. Define a validade para 1 hora a partir de agora
+    const expireDate = new Date();
+    expireDate.setHours(expireDate.getHours() + 1);
+
+    // 3. Salva no banco
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        resetPasswordToken: resetToken,
+        resetPasswordExpires: expireDate,
+      },
+    });
+
+    // 4. Cria o link do Frontend que o usuário vai clicar
+    // Use a URL do seu frontend de produção quando estiver no servidor
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const resetLink = `${frontendUrl}/reset-password?token=${resetToken}`;
+
+    // 5. Envia o E-mail (Ajuste para o seu método do EmailService)
+    await this.emailService.sendPasswordResetEmail(user.email, user.name, resetLink);
+
+    return { message: 'Se o e-mail existir, um link de recuperação será enviado.' };
+  }
+
+  // ---
+  // EXECUTAR A TROCA DA SENHA VIA TOKEN (RESET PASSWORD)
+  // ---
+  async resetPassword(token: string, newPassword: string) {
+    // 1. Busca o usuário que tem esse token e verifica se não expirou
+    const user = await this.prisma.user.findFirst({
+      where: {
+        resetPasswordToken: token,
+        resetPasswordExpires: { gt: new Date() }, // gt = greater than (maior que agora)
+      },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Token inválido ou expirado. Solicite uma nova recuperação.');
+    }
+
+    // 2. Criptografa a nova senha
+    const newHash = await bcrypt.hash(newPassword, this.saltRounds);
+
+    // 3. Atualiza a senha e limpa o token do banco de dados
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: newHash,
+        resetPasswordToken: null,
+        resetPasswordExpires: null,
+      },
+    });
+
+    return { message: 'Senha alterada com sucesso! Você já pode fazer login.' };
   }
 }
