@@ -9,7 +9,7 @@ export class EmailService {
     this.transporter = nodemailer.createTransport({
       host: process.env.EMAIL_HOST || 'smtp.titan.email', // Host do Titan
       port: Number(process.env.EMAIL_PORT) || 465,        // Porta SSL
-      secure: true, // TRUE para porta 465, FALSE para porta 587
+      secure: false, // TRUE para porta 465, FALSE para porta 587
       auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS,
