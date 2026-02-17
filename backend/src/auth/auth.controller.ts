@@ -1,5 +1,5 @@
 // backend/src/auth/auth.controller.ts
-import { Controller, Post, Body, UseGuards, Request, Get } from '@nestjs/common';
+import { Controller, Post, Body, UseGuards, Request, Get, Headers, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { SignUpDto } from './dto/signup.dto';
 import { AuthGuard } from '@nestjs/passport';
@@ -17,8 +17,16 @@ export class AuthController {
   // ROTA DE CADASTRO (PÚBLICA)
   // ---
   @Post('signup')
-  signUp(@Body() signUpDto: SignUpDto) {
-    return this.authService.signUp(signUpDto);
+  async signup(
+    @Body() body: any, 
+    @Headers('painel-adm') secret: string // ⬅️ Exige a chave mestra no Header!
+  ) {
+    // Validação da Chave Mestra
+    if (secret !== process.env.ADMIN_SECRET_KEY) {
+      throw new UnauthorizedException('Criação de contas bloqueada. Use o Painel Admin.');
+    }
+
+    return this.authService.signUp(body);
   }
 
   // ---
