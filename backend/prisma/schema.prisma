@@ -79,7 +79,7 @@ model Tenant {
 
   // --- INTEGRAÇÃO E AUTOMAÇÃO (n8n / API) ---
   webhookUrl           String?  @map("webhook_url")
-  apiKey               String?  @unique @map("api_key") // Chave única de acesso à API
+  apiKey               String?  @unique @default(uuid()) @map("api_key") // Chave única de acesso à API
 
   // --- CONTROLE FINANCEIRO / SAAS ---
   status               String   @default("TRIAL") 

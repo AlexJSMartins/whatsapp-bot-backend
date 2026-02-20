@@ -2,6 +2,8 @@
 import { Body, Controller, Get, Headers, NotFoundException, Param, Patch, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service'; 
 
+import { randomUUID } from 'crypto';
+
 @Controller('admin')
 export class AdminController {
   constructor(private prisma: PrismaService) {}
@@ -106,6 +108,25 @@ export class AdminController {
         webhookUrl: body.webhookUrl,
         geminiApiKey: body.geminiApiKey
       }
+    });
+  }
+
+  // =======================================================
+  // ROTA ADMIN: REGERAR CHAVE DE API DE UM CLIENTE
+  // =======================================================
+  @Patch('customers/:tenantId/regenerate-api-key')
+  async adminRegenerateApiKey(
+    @Param('tenantId') tenantId: string,
+    @Headers('painel-adm') secret: string
+  ) {
+    this.validateAdmin(secret);
+    
+    // Gera uma nova chave segura e aleatória
+    const newKey = randomUUID();
+
+    return this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { apiKey: newKey }
     });
   }
 }
