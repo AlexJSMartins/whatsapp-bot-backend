@@ -1,3 +1,5 @@
+// backend/src/tenant/dto/create-tenant.dto.ts
+
 import { IsString, IsOptional, IsNotEmpty } from 'class-validator';
 
 export class CreateTenantDto {
@@ -15,9 +17,10 @@ export class CreateTenantDto {
 
   // --- MUDANÇA: Vínculo com a Sessão do WhatsApp ---
   @IsString()
-  @IsNotEmpty()
-  whatsappSessionId: string; // O ID selecionado no Dropdown (Obrigatório)
+  @IsOptional() // Opcional, pois pode ser vinculado depois
+  whatsappSessionId?: string;
 
+  
   // --- Configurações de IA ---
   @IsString()
   @IsOptional()
@@ -34,4 +37,13 @@ export class CreateTenantDto {
   @IsString()
   @IsOptional()
   salesPageUrl?: string;
+
+  // --- INTEGRAÇÃO E AUTOMAÇÃO ---
+  @IsString()
+  @IsOptional()
+  webhookUrl?: string;
+
+  @IsString()
+  @IsOptional()
+  apiKey?: string;
 }

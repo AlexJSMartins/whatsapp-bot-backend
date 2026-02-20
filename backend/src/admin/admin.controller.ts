@@ -1,5 +1,6 @@
+// backend/src/admin/admin.controller.ts
 import { Body, Controller, Get, Headers, NotFoundException, Param, Patch, UnauthorizedException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service'; // Ajuste o caminho se necessário
+import { PrismaService } from '../prisma/prisma.service'; 
 
 @Controller('admin')
 export class AdminController {
@@ -27,10 +28,16 @@ export class AdminController {
         tenant: {
           select: {
             id: true,
+            name: true,
             status: true,
             planType: true,
             expiresAt: true,
-            kiwifyId: true
+            kiwifyId: true,
+            // Configurações de IA que o admin pode visualizar
+            geminiPromptTemplate: true,
+            webhookUrl: true,
+            geminiApiKey: true,
+            apiKey: true // A Chave Mestra do cliente (para copiar pro n8n)
           }
         }
       },
@@ -74,6 +81,31 @@ export class AdminController {
     return this.prisma.tenant.update({
       where: { id: tenantId },
       data: { status }
+    });
+  }
+
+  // =======================================================
+  // ROTA: EDITAR CONFIGURAÇÕES DE IA DE UM CLIENTE
+  // =======================================================
+  @Patch('customers/:tenantId/bot-config')
+  async updateCustomerBotConfig(
+    @Param('tenantId') tenantId: string,
+    @Body() body: { 
+      geminiPromptTemplate?: string; 
+      webhookUrl?: string; 
+      geminiApiKey?: string;
+    },
+    @Headers('painel-adm') secret: string // 🔒 Proteção Admin
+  ) {
+    this.validateAdmin(secret);
+
+    return this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: {
+        geminiPromptTemplate: body.geminiPromptTemplate,
+        webhookUrl: body.webhookUrl,
+        geminiApiKey: body.geminiApiKey
+      }
     });
   }
 }

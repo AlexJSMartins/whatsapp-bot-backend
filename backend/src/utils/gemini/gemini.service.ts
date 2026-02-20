@@ -1,3 +1,4 @@
+// backend/src/utils/gemini/gemini.service.ts
 import { Injectable } from '@nestjs/common';
 import { GoogleGenerativeAI, Content, Part } from '@google/generative-ai';
 

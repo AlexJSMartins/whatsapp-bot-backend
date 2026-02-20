@@ -1,3 +1,4 @@
+// backend/src/webhook/ai.processor.ts
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
@@ -6,6 +7,7 @@ import { GeminiService } from 'src/utils/gemini/gemini.service';
 import { WhatsappService } from 'src/utils/whatsapp/whatsapp.service';
 import { EventsGateway } from 'src/events/events.gateway';
 import { Content } from '@google/generative-ai';
+import axios from 'axios';
 
 @Processor('ai-queue')
 @Injectable()
@@ -62,45 +64,95 @@ export class AiProcessor extends WorkerHost {
           tenantConfig.phoneNumberId
         );
 
-        // 5. Envia resposta via WhatsApp
-        await this.whatsappService.sendTextMessage(
-          conversationState.waId,
-          botResponseText,
-          tenantConfig.metaAccessToken,
-          tenantConfig.phoneNumberId,
-        );
+        // =====================================================================
+        // 🚀 ORQUESTRAÇÃO HÍBRIDA (GATILHO DE AÇÃO VS RESPOSTA NORMAL)
+        // =====================================================================
+        if (botResponseText.includes('[ACAO:')) {
+            this.logger.log(`[Job ${job.id}] ⚡ Intenção detectada pelo Gemini. Redirecionando para o n8n...`);
+            
+            // 5a. Não envia pro WhatsApp. Apenas salva no banco como um "Comando de Sistema" para manter o histórico oculto do usuário.
+            const savedMsg = await this.prisma.message.create({
+                data: {
+                  contactId: conversationId,
+                  role: 'MODEL',
+                  body: botResponseText, // Salva a tag inteira para fins de debug
+                  type: 'system_intent', // Um tipo novo só para você saber que foi uma ação
+                  status: 'processed',
+                }
+            });
 
-        // 6. Salva no Banco de Dados
-        const savedMsg = await this.prisma.message.create({
-          data: {
-            contactId: conversationId,
-            role: 'MODEL',
-            body: botResponseText,
-            type: 'text',
-            status: 'sent',
-          }
-        });
+            // 5b. Tenta disparar o Webhook do Tenant
+            if (tenantConfig.webhookUrl) {
+                try {
+                    await axios.post(tenantConfig.webhookUrl, {
+                        event: 'ai_action_intent', // Um evento específico para o n8n saber que o Gemini tá pedindo ajuda
+                        tenant: { id: tenantConfig.id, name: tenantConfig.name },
+                        contact: { id: conversationState.id, waId: conversationState.waId, name: conversationState.name },
+                        action_payload: botResponseText, // O n8n vai receber a string "[ACAO:GERAR_PIX] Pedido:..."
+                        timestamp: new Date().toISOString()
+                    }, { timeout: 3000 }); // ⬅️ ADICIONE ISSO AQUI: Desiste em 3 segundos se o n8n estiver fora
+                    this.logger.log(`[Job ${job.id}] ✅ Webhook de Ação disparado para o n8n com sucesso.`);
+                } catch (webhookErr) {
+                    this.logger.warn(`[Job ${job.id}] ⚠️ Falha ao disparar webhook de Ação: ${webhookErr.message}`);
+                }
+            } else {
+                this.logger.warn(`[Job ${job.id}] ⚠️ Gemini gerou uma Ação, mas o Tenant não tem webhookUrl configurado!`);
+                // Como não tem n8n para assumir, manda uma mensagem de fallback pro cliente
+                await this.whatsappService.sendTextMessage(
+                    conversationState.waId,
+                    "Um momento, vou transferir você para um de nossos especialistas.",
+                    tenantConfig.metaAccessToken,
+                    tenantConfig.phoneNumberId,
+                );
+            }
 
-        // 7. Atualiza o status das mensagens do usuário para "respondido"
-        await this.prisma.message.updateMany({
-          where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
-          data: { status: 'respondido' }
-        });
+            // Atualiza status e notifica o painel admin (mas a mensagem não vai pro Whats)
+            await this.prisma.message.updateMany({
+                where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
+                data: { status: 'respondido' }
+            });
+            this.eventsGateway.emitNewMessage(conversationId, savedMsg);
 
-        // 8. Notifica o Frontend via Socket
-        this.eventsGateway.emitNewMessage(conversationId, savedMsg);
-        this.eventsGateway.emitContactUpdate({
-          id: conversationId,
-          lastMessageAt: new Date(),
-        });
+        } else {
+            // 5c. FLUXO NORMAL (Sem Ação) - O Gemini apenas conversou
+            this.logger.log(`[Job ${job.id}] 💬 Conversa normal. Enviando para o WhatsApp...`);
+            
+            await this.whatsappService.sendTextMessage(
+                conversationState.waId,
+                botResponseText,
+                tenantConfig.metaAccessToken,
+                tenantConfig.phoneNumberId,
+            );
 
-        this.logger.log(`[Job ${job.id}] ✅ Resposta da IA enviada com sucesso.`);
+            const savedMsg = await this.prisma.message.create({
+                data: {
+                  contactId: conversationId,
+                  role: 'MODEL',
+                  body: botResponseText,
+                  type: 'text',
+                  status: 'sent',
+                }
+            });
+
+            await this.prisma.message.updateMany({
+                where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
+                data: { status: 'respondido' }
+            });
+
+            this.eventsGateway.emitNewMessage(conversationId, savedMsg);
+            this.eventsGateway.emitContactUpdate({
+                id: conversationId,
+                lastMessageAt: new Date(),
+            });
+            this.logger.log(`[Job ${job.id}] ✅ Resposta da IA enviada com sucesso.`);
+        }
+        // =====================================================================
       }
 
       return { success: true };
     } catch (error) {
       this.logger.error(`[Job ${job.id}] ❌ Erro ao processar resposta da IA:`, error.message);
-      throw error; // Lança o erro para o BullMQ tentar novamente se configurado
+      throw error;
     }
   }
 }

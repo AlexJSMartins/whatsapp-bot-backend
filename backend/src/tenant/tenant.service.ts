@@ -4,43 +4,52 @@ import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 
+import { randomBytes } from 'crypto';
+
 @Injectable()
 export class TenantService {
   constructor(private prisma: PrismaService) {}
 
   // --- CRIAR NOVO BOT (TENANT) ---
+  
   async create(createTenantDto: CreateTenantDto) {
     const { whatsappSessionId, ...tenantData } = createTenantDto;
 
-    // 1. Verifica se a sessão do WhatsApp existe
-    const session = await this.prisma.whatsappSession.findUnique({
-      where: { id: whatsappSessionId }
-    });
+    // 2. GERA A CHAVE DE API AUTOMATICAMENTE (Se não for fornecida)
+    const generatedApiKey = tenantData.apiKey || `sf_${randomBytes(24).toString('hex')}`;
 
-    if (!session) {
-      throw new NotFoundException('A sessão do WhatsApp informada não existe.');
+    // 3. Verifica se a sessão do WhatsApp existe (apenas se for enviada na criação)
+    if (whatsappSessionId) {
+       const session = await this.prisma.whatsappSession.findUnique({
+         where: { id: whatsappSessionId }
+       });
+
+       if (!session) {
+         throw new NotFoundException('A sessão do WhatsApp informada não existe.');
+       }
+
+       const sessionInUse = await this.prisma.tenant.findFirst({
+         where: { whatsappSessionId: whatsappSessionId }
+       });
+
+       if (sessionInUse) {
+         throw new BadRequestException('Este número de WhatsApp já está vinculado a outro Bot.');
+       }
     }
 
-    // 2. Verifica se a sessão já está sendo usada por outro Bot
-    // (Regra de negócio: 1 Número = 1 Bot)
-    const sessionInUse = await this.prisma.tenant.findFirst({
-      where: { whatsappSessionId: whatsappSessionId }
-    });
-
-    if (sessionInUse) {
-      throw new BadRequestException('Este número de WhatsApp já está vinculado a outro Bot.');
-    }
-
-    // 3. Cria o Tenant e vincula
+    // 4. Cria o Tenant salvando a nova apiKey
     return this.prisma.tenant.create({
       data: {
         ...tenantData,
-        whatsappSession: {
-          connect: { id: whatsappSessionId }
-        }
+        apiKey: generatedApiKey, // ⬅️ Salva a chave no banco
+        ...(whatsappSessionId && {
+            whatsappSession: {
+              connect: { id: whatsappSessionId }
+            }
+        })
       },
       include: {
-        whatsappSession: true // Retorna já com os dados do whats
+        whatsappSession: true 
       }
     });
   }

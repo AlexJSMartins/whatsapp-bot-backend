@@ -22,6 +22,7 @@ type TenantConfig = Tenant & {
   phoneNumberId?: string;
   metaAccessToken?: string;
   metaVerifyToken?: string;
+  webhookUrl?: string | null; // URL do webhook n8n
 };
 
 type ConversationState = Contact & { messages?: Message[] };
@@ -182,6 +183,13 @@ export class WebhookService {
           id: contact.id,
           lastMessageAt: new Date(),
         });
+
+        // =====================================================================
+        // DISPARA PARA O N8N ANTES DE QUALQUER OUTRA LÓGICA, 
+        // PARA GARANTIR MÁXIMA REATIVIDADE NO N8N DO CLIENTE
+        // =====================================================================
+        this.fireN8nWebhook(tenantConfig, contact, userMessage);
+        // =====================================================================
 
 
         try {
@@ -392,9 +400,9 @@ export class WebhookService {
         if (product) {
           conversationState.currentProductId = product.id;
           conversationState.status = 'IN_FUNNEL';
-          await this.prisma.contact.update({ 
-            where: { id: conversationId }, 
-            data: { currentProductId: product.id, status: 'IN_FUNNEL' } 
+          await this.prisma.contact.update({
+            where: { id: conversationId },
+            data: { currentProductId: product.id, status: 'IN_FUNNEL' }
           });
         }
       }
@@ -403,7 +411,7 @@ export class WebhookService {
       const triggeredFunnels = product?.triggeredFunnels as any[];
       if (!actionTaken && triggeredFunnels) {
         for (const trigger of triggeredFunnels) {
-          const isMatch = trigger.trigger_keywords?.some((kw: string) => 
+          const isMatch = trigger.trigger_keywords?.some((kw: string) =>
             kw && userMessage.text.toLowerCase().includes(kw.toLowerCase())
           );
           if (isMatch) {
@@ -424,14 +432,14 @@ export class WebhookService {
         if (salesFunnel && salesFunnel.length > 0) {
           await markReadSuccess();
           const introText = `Olá! Que bom que você se interessou pelo ${product.name}. \nPode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
-          
+
           await this.whatsappService.sendTextMessage(userId, introText, tenantAccessToken, phoneNumberId);
           await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: introText });
           await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
 
-          await this.prisma.contact.update({ 
-            where: { id: conversationId }, 
-            data: { status: 'WAITING_GEMINI', mainFunnelExecuted: true } 
+          await this.prisma.contact.update({
+            where: { id: conversationId },
+            data: { status: 'WAITING_GEMINI', mainFunnelExecuted: true }
           });
           actionTaken = true;
         }
@@ -454,6 +462,7 @@ export class WebhookService {
             geminiPromptTemplate: tenantConfig.geminiPromptTemplate,
             metaAccessToken: tenantConfig.metaAccessToken,
             phoneNumberId: tenantConfig.phoneNumberId,
+            webhookUrl: tenantConfig.webhookUrl,
           },
           conversationState: {
             id: conversationState.id,
@@ -653,6 +662,28 @@ export class WebhookService {
 
 
     return message;
+  }
+
+  // =================================================================
+  // INTEGRAÇÃO N8N: Dispara webhook de saída
+  // ====================================processWebhookEvent=============================
+  private async fireN8nWebhook(tenantConfig: TenantConfig, contact: Contact, messagePayload: MessagePart) {
+    if (!tenantConfig.webhookUrl) return;
+
+    try {
+      this.logger.log(`[n8n] Disparando Webhook para Tenant ${tenantConfig.id}...`);
+
+      await axios.post(tenantConfig.webhookUrl, {
+        event: 'message_received',
+        tenant: { id: tenantConfig.id, name: tenantConfig.name },
+        contact: { id: contact.id, waId: contact.waId, name: contact.name, tags: contact.tags },
+        message: { type: messagePayload.type, text: messagePayload.text, mediaUrl: messagePayload.mediaUrl },
+        timestamp: new Date().toISOString()
+      }, { timeout: 3000 }); // ⬅️ ADICIONE ISSO AQUI: Desiste em 3 segundos se o n8n estiver fora
+
+    } catch (error: any) {
+      this.logger.warn(`[n8n] Falha ao disparar webhook (n8n pode estar offline). Seguindo fluxo normal.`);
+    }
   }
 
   async closeExpired24hWindows() {

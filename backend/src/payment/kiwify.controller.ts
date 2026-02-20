@@ -23,10 +23,10 @@ export class KiwifyController {
     }
 
     // 2. Extração de Dados
-    const orderStatus = body.order_status; // paid, refunded, chargedback...
+    const orderStatus = body.order_status; // Exemplo: 'paid', 'refunded', 'chargedback'
     const customerEmail = body.Customer.email;
     const customerName = body.Customer.full_name;
-    const productId = body.Product?.product_id; // O ID que liga ao nosso SaaSPlan
+    const productId = body.Product?.product_id; // O ID que liga ao  SaaSPlan
 
     this.logger.log(`🔔 Evento Kiwify: ${orderStatus} para ${customerEmail} (Prod ID: ${productId})`);
 
@@ -90,10 +90,14 @@ export class KiwifyController {
         // Adiciona os dias do plano à data de expiração
         newExpiresAt.setDate(newExpiresAt.getDate() + plan.durationDays);
         
-        // Atualiza também o tipo de plano no tenant para ficar bonito no painel
+        // Atualiza o plano, E COPIA OS LIMITES DINÂMICOS DO PLANO PARA O CLIENTE
         await this.prisma.tenant.update({
           where: { id: tenantId },
-          data: { planType: plan.name }
+          data: { 
+            planType: plan.name,
+            maxBots: plan.maxBots,               // Transfere o limite de telefones
+            hasAutomation: plan.hasAutomation    // Transfere a permissão do n8n
+          }
         });
 
       } else {

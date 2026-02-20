@@ -77,11 +77,17 @@ model Tenant {
   geminiPromptTemplate String?  @db.Text
   salesPageUrl         String?  @map("sales_page_url")
 
+  // --- INTEGRAÇÃO E AUTOMAÇÃO (n8n / API) ---
+  webhookUrl           String?  @map("webhook_url")
+  apiKey               String?  @unique @map("api_key") // Chave única de acesso à API
+
   // --- CONTROLE FINANCEIRO / SAAS ---
   status               String   @default("TRIAL") 
   planType             String   @default("FREE")  
   expiresAt            DateTime?                 
-  kiwifyId             String?                   
+  kiwifyId             String?
+  maxBots              Int      @default(1)     @map("max_bots") 
+  hasAutomation        Boolean  @default(false) @map("has_automation")                  
 
   // --- Vínculo com a Conexão do WhatsApp ---
   whatsappSessionId    String?          @unique @map("whatsapp_session_id")
@@ -240,6 +246,10 @@ model SaaSPlan {
   durationDays    Int      // Ex: 30, 180, 365
   price           Decimal? // Opcional, para relatórios
   active          Boolean  @default(true)
+
+  // --- LIMITES QUE ESSE PLANO LIBERA (NOVO) ---
+  maxBots         Int      @default(1)     @map("max_bots")
+  hasAutomation   Boolean  @default(false) @map("has_automation")
 
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

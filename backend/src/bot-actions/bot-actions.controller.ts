@@ -1,3 +1,5 @@
+// backend/src/bot-actions/bot-actions.controller.ts
+
 import {
   Controller,
   Get,
@@ -8,7 +10,7 @@ import {
   UseInterceptors,
   UploadedFile,
   Req,
-  Request, 
+  Request,
   UnauthorizedException,
 } from '@nestjs/common';
 import { BotActionsService } from './bot-actions.service';
@@ -17,44 +19,42 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ToggleStatusDto } from './dto/toggle-status.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
+import { ApiKeyGuard } from 'src/auth/guards/api-key.guard';
 
-@UseGuards(AuthGuard('jwt'))
-@Controller('bot-actions') 
+
+@Controller('bot-actions')
 export class BotActionsController {
-  
+
   constructor(private readonly botActionsService: BotActionsService) { }
 
   // =======================================================
-  // ROTA DE STATUS DE PAGAMENTO 
+  // ROTAS DO PAINEL ADMIN (Protegidas por JWT)
   // =======================================================
-  @Get('payment-status') 
+
+  @UseGuards(AuthGuard('jwt'))
+  @Get('payment-status')
   async getMyStatus(@Request() req) {
-    
-
-    // 2. Tenta pegar o ID de várias formas comuns do NestJS
     const userId = req.user?.sub || req.user?.userId || req.user?.id;
-
     if (!userId) {
-      
       throw new UnauthorizedException('User ID not found in token');
     }
-
-    // 3. Passa o ID garantido para o service
     return this.botActionsService.getTenantStatus(userId);
   }
-  // =======================================================
 
+  @UseGuards(AuthGuard('jwt'))
   @Post(':id/read')
   async markAsRead(@Param('id') contactId: string) {
     return this.botActionsService.markMessagesAsRead(contactId);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Get('contacts')
   findAll(@Req() req) {
-    const tenantId = req.user.tenantId; 
+    const tenantId = req.user.tenantId;
     return this.botActionsService.findAllContacts(tenantId);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Post(':contactId/message')
   sendMessage(
     @Param('contactId') contactId: string,
@@ -63,6 +63,7 @@ export class BotActionsController {
     return this.botActionsService.sendMessageFromHuman(contactId, sendMessageDto);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Post(':contactId/status')
   toggleBotStatus(
     @Param('contactId') contactId: string,
@@ -71,6 +72,7 @@ export class BotActionsController {
     return this.botActionsService.toggleBotStatus(contactId, toggleStatusDto);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Post(':contactId/tags')
   updateTags(
     @Param('contactId') contactId: string,
@@ -79,20 +81,23 @@ export class BotActionsController {
     return this.botActionsService.handleTagUpdate(contactId, updateTagDto);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Post(':contactId/media')
-  @UseInterceptors(FileInterceptor('file')) 
+  @UseInterceptors(FileInterceptor('file'))
   sendMedia(
     @Param('contactId') contactId: string,
-    @UploadedFile() file: Express.Multer.File, 
+    @UploadedFile() file: Express.Multer.File,
   ) {
     return this.botActionsService.sendMediaFromHuman(contactId, file, '');
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Get(':contactId/info')
   getContactInfo(@Param('contactId') contactId: string) {
     return this.botActionsService.getContactInfo(contactId);
   }
 
+  @UseGuards(AuthGuard('jwt'))
   @Post(':contactId/template')
   sendTemplate(
     @Param('contactId') contactId: string,
@@ -108,5 +113,20 @@ export class BotActionsController {
       contactId,
       body
     );
+  }
+
+  // =======================================================
+  // ROTAS EXTERNAS DE INTEGRAÇÃO (Protegidas por ApiKey)
+  // =======================================================
+
+  @UseGuards(ApiKeyGuard) // ⬅️ Proteção exclusiva para a API!
+  @Post('api/:contactId/message')
+  async sendMessageFromApi(
+    @Param('contactId') contactId: string,
+    @Body() body: { text: string }
+  ) {
+    // Usamos o mesmo DTO e a mesma função do painel.
+    // Assim, todas as travas (24h, pagamentos, etc) continuam funcionando!
+    return this.botActionsService.sendMessageFromHuman(contactId, { text: body.text });
   }
 }
