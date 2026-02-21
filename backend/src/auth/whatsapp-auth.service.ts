@@ -11,7 +11,7 @@ export class WhatsappAuthService {
 
     // Helper para tentar trocar o token
     const tryExchangeToken = async (uriToTest: string) => {
-      console.log(`[Auth] 🔄 Testando troca com redirect_uri: "${uriToTest}"`);
+      //console.log(`[Auth] 🔄 Testando troca com redirect_uri: "${uriToTest}"`);
 
       const params: any = {
         client_id: process.env.META_APP_ID,
@@ -30,8 +30,8 @@ export class WhatsappAuthService {
     let accessToken = '';
 
     try {
-      console.log('================================================');
-      console.log('[Auth] ⚔️ Iniciando Estratégia de Troca de Token (Quádrupla)...');
+      /* console.log('================================================');
+      console.log('[Auth] ⚔️ Iniciando Estratégia de Troca de Token (Quádrupla)...'); */
 
       const uriOriginal = redirectUriFromFront;
       const uriInverted = uriOriginal.endsWith('/') ? uriOriginal.slice(0, -1) : uriOriginal + '/';
@@ -42,45 +42,45 @@ export class WhatsappAuthService {
         // --- TENTATIVA 1: URL Original ---
         const res = await tryExchangeToken(uriOriginal);
         accessToken = res.data.access_token;
-        console.log('[Auth] ✅ Sucesso na 1ª tentativa!');
+        //console.log('[Auth] ✅ Sucesso na 1ª tentativa!');
       } catch (err1: any) {
         if (err1.response?.data?.error?.code !== 100) throw err1;
 
-        console.log('[Auth] ⚠️ Falha na 1ª. Tentando variação de barra...');
+        //console.log('[Auth] ⚠️ Falha na 1ª. Tentando variação de barra...');
 
         try {
           // --- TENTATIVA 2: URL Invertida ---
           const res = await tryExchangeToken(uriInverted);
           accessToken = res.data.access_token;
-          console.log('[Auth] ✅ Sucesso na 2ª tentativa!');
+          //console.log('[Auth] ✅ Sucesso na 2ª tentativa!');
         } catch (err2) {
-          console.log('[Auth] ⚠️ Falha na 2ª. Tentando a RAIZ DO DOMÍNIO...');
+          //console.log('[Auth] ⚠️ Falha na 2ª. Tentando a RAIZ DO DOMÍNIO...');
 
           try {
             // --- TENTATIVA 3: Raiz do Site ---
             const res = await tryExchangeToken(uriRoot);
             accessToken = res.data.access_token;
-            console.log('[Auth] ✅ Sucesso na 3ª tentativa (Raiz)!');
+            //console.log('[Auth] ✅ Sucesso na 3ª tentativa (Raiz)!');
           } catch (err3) {
-            console.log('[Auth] ⚠️ Falha na 3ª. Tentando STRING VAZIA (Modo Popup SDK)...');
+            //console.log('[Auth] ⚠️ Falha na 3ª. Tentando STRING VAZIA (Modo Popup SDK)...');
 
             try {
               // --- TENTATIVA 4: String Vazia (Padrão do SDK JS) ---
               const res = await tryExchangeToken(uriEmpty);
               accessToken = res.data.access_token;
-              console.log('[Auth] ✅ SUCESSO na 4ª tentativa (String Vazia)!');
+              //console.log('[Auth] ✅ SUCESSO na 4ª tentativa (String Vazia)!');
             } catch (err4) {
-              console.error('[Auth] ❌ TODAS AS 4 TENTATIVAS FALHARAM.');
+              //console.error('[Auth] ❌ TODAS AS 4 TENTATIVAS FALHARAM.');
               throw err1; // Lança o erro original para debug
             }
           }
         }
       }
 
-      console.log('[Auth] 🔑 Token final obtido.');
+      
 
       // --- 2. DEBUG DE PERMISSÕES ---
-      console.log('[Auth] Verificando permissões...');
+      //console.log('[Auth] Verificando permissões...');
       const debugUrl = `https://graph.facebook.com/v24.0/me/permissions`;
       const permResponse = await axios.get<{ data: any[] }>(debugUrl, { params: { access_token: accessToken } });
 
@@ -90,7 +90,7 @@ export class WhatsappAuthService {
       if (!hasBusiness) {
         console.error('[Auth] ❌ ERRO CRÍTICO: Permissão "business_management" não concedida.');
       } else {
-        console.log('[Auth] ✅ Permissões OK.');
+        //console.log('[Auth] ✅ Permissões OK.');
       }
 
       // --- 3. RECUPERAÇÃO DE WABA E PHONE ID ---
@@ -99,7 +99,7 @@ export class WhatsappAuthService {
       let phoneName = 'WhatsApp Conectado';
 
       if (!finalPhoneId) {
-        console.log('[Auth] Buscando IDs na API (Varredura Completa)...');
+        
 
         const dataUrl = `https://graph.facebook.com/v24.0/me/businesses`;
         const businessResponse = await axios.get<any>(dataUrl, {
@@ -120,10 +120,11 @@ export class WhatsappAuthService {
               finalWabaId = waba.id;
               finalPhoneId = phones[0].id;
               phoneName = phones[0].display_name;
-              console.log(`[Auth] 🎯 Encontrado em Owned: ${business.name}`);
+              // Qualquer número encontrado na WABA "owned" tem prioridade, pois indica que o usuário é admin da conta
               break searchLoop;
             }
           }
+          
           const client = business.client_whatsapp_business_accounts?.data || [];
           for (const waba of client) {
             const phones = waba.phone_numbers?.data || [];
@@ -131,7 +132,7 @@ export class WhatsappAuthService {
               finalWabaId = waba.id;
               finalPhoneId = phones[0].id;
               phoneName = phones[0].display_name;
-              console.log(`[Auth] 🎯 Encontrado em Client: ${business.name}`);
+              // Números "client" indicam que o usuário tem acesso, mas não é admin. Só usamos se não encontrarmos nenhum "owned".
               break searchLoop;
             }
           }
@@ -171,7 +172,7 @@ export class WhatsappAuthService {
   // Passo 5: Inscrever o App nos Webhooks da WABA (A MÁGICA AUTOMÁTICA)
   private async subscribeAppToWaba(wabaId: string, accessToken: string) {
     try {
-      console.log(`[Auth] Inscrevendo App na WABA ${wabaId}...`);
+      
 
       // Essa chamada diz: "Ligue o Webhook para esta conta!"
       await axios.post(
@@ -181,7 +182,7 @@ export class WhatsappAuthService {
           headers: { Authorization: `Bearer ${accessToken}` }
         }
       );
-      console.log('[Auth] ✅ Webhook ativado automaticamente para o cliente!');
+      // Se chegar aqui, é porque deu certo!
     } catch (error) {
       console.error('[Auth] Erro ao inscrever webhook:', error.response?.data || error.message);
       // Não damos throw aqui para não travar o login, mas é importante logar

@@ -28,9 +28,10 @@ export class EmailService implements OnModuleInit {
    * Ideal para detectar erro de credencial na inicialização
    */
   async onModuleInit() {
+    // Verifica a conexão com o servidor SMTP do Titan
     try {
       await this.transporter.verify();
-      console.log('✅ SMTP READY - Titan conectado com sucesso');
+      
     } catch (error) {
       console.error('❌ SMTP ERROR - Falha ao conectar no Titan:', error);
     }
@@ -78,20 +79,21 @@ export class EmailService implements OnModuleInit {
         </p>
       </div>
     `;
-
+    
     try {
+      // Envia o email usando o transporter do Nodemailer
       await this.transporter.sendMail({
         from: `"Super Facilita Chat" <${process.env.EMAIL_USER}>`,
         to: email,
         subject: '🚀 Seu Acesso Chegou! - Bem-vindo ao Super Facilita Chat',
         html: html,
       });
-      console.log(`✅ Email enviado com sucesso para ${email}`);
+      //console.log(`✅ Email enviado com sucesso para ${email}`);
     } catch (error) {
       console.error('❌ Erro ao enviar email:', error);
     }
   }
-
+  // Método para enviar email de recuperação de senha
   async sendPasswordResetEmail(email: string, name: string, resetLink: string) {
     const html = `
       <div style="background-color: #0F172A; font-family: 'Inter', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; color: #F8FAFC; border-radius: 16px;">
@@ -131,13 +133,14 @@ export class EmailService implements OnModuleInit {
     `;
 
     try {
+      // Envia o email usando o transporter do Nodemailer
       await this.transporter.sendMail({
         from: `"Super Facilita Suporte" <${process.env.EMAIL_USER}>`,
         to: email,
         subject: '🔒 Redefinição de Senha - Super Facilita Chat',
         html: html,
       });
-      console.log(`✅ Email de recuperação enviado com sucesso para ${email}`);
+      //console.log(`✅ Email de recuperação enviado com sucesso para ${email}`);
     } catch (error) {
       console.error('❌ Erro ao enviar email de recuperação:', error);
     }

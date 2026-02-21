@@ -328,7 +328,7 @@ async getTenantStatus(userId: string) {
     const tenantAccessToken = session.accessToken;
     const phoneNumberId = session.phoneNumberId;
 
-    console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
+    //console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
     
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
@@ -336,13 +336,13 @@ async getTenantStatus(userId: string) {
       tenantAccessToken,
     );
     
-    console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
+    //console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
 
     // Upload HostGator
     let publicUrlForHistory: string;
     try {
       publicUrlForHistory = await this.storageService.uploadFileToHostGator(file);
-      console.log(`[Histórico] Upload para HostGator concluído: ${publicUrlForHistory}`);
+      //console.log(`[Histórico] Upload para HostGator concluído: ${publicUrlForHistory}`);
     } catch (storageError) {
       console.error(`[Histórico] Falha no upload para HostGator:`, storageError);
       publicUrlForHistory = '';
@@ -409,9 +409,9 @@ async getTenantStatus(userId: string) {
     contactId: string,
     toggleStatusDto: ToggleStatusDto,
   ) {
-    console.log(
+    /* console.log(
       `Atualizando status para ${contactId}: ${toggleStatusDto.status}`,
-    );
+    ); */
     const updatedContact = await this.prisma.contact.update({
       where: { id: contactId },
       data: {

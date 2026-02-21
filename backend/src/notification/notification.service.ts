@@ -17,14 +17,14 @@ export class NotificationService implements OnModuleInit {
 
     // 1. Tenta ler da Variável de Ambiente (PRODUÇÃO / RENDER)
     if (process.env.FIREBASE_CREDENTIALS) {
-      console.log('Inicializando Firebase via Variável de Ambiente');
+      //console.log('Inicializando Firebase via Variável de Ambiente');
       // Converte a string JSON de volta para Objeto
       const serviceAccount = JSON.parse(process.env.FIREBASE_CREDENTIALS);
       credential = admin.credential.cert(serviceAccount);
     }
     // 2. Se não tiver variável, tenta ler o arquivo (LOCALHOST)
     else {
-      console.log('Inicializando Firebase via Arquivo Local');
+      //console.log('Inicializando Firebase via Arquivo Local');
       const credentialsPath = path.resolve(process.cwd(), 'firebase-credentials.json');
       credential = admin.credential.cert(credentialsPath);
     }
@@ -67,7 +67,7 @@ export class NotificationService implements OnModuleInit {
         contactId: dataPayload?.contactId ? String(dataPayload.contactId) : '',
         contactName: dataPayload?.contactName ? String(dataPayload.contactName) : '',
       };
-
+      // Emite a notificação para cada token usando sendEachForMulticast
       await admin.messaging().sendEachForMulticast({
         tokens: tokens,
         notification: {
@@ -84,7 +84,7 @@ export class NotificationService implements OnModuleInit {
         },
         data: fcmData,
       });
-      console.log(`[PUSH] Enviado para ${tokens.length} tokens. Dados:`, fcmData);
+      // Se chegou aqui, foi enviado com sucesso
     } catch (error) {
       console.error('Erro ao enviar notificação:', error);
     }

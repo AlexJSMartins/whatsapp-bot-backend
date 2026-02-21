@@ -49,7 +49,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // Podemos até salvar o ID do usuário no socket para uso futuro
       client.data.user = payload;
 
-      console.log(`[Socket] Cliente AUTENTICADO conectado: ${client.id} (User: ${payload.email})`);
+      
       
       // Opcional: Colocar o usuário em uma "sala" com o ID dele para notificações privadas
       // client.join(payload.sub); 
@@ -59,18 +59,20 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.disconnect();
     }
   }
-
+  // Quando o cliente desconectar, podemos logar ou limpar recursos se necessário
   handleDisconnect(client: Socket) {
-    console.log(`[Socket] Cliente desconectado: ${client.id}`);
+    //console.log(`[Socket] Cliente desconectado: ${client.id}`);
   }
 
+  // Método para emitir um novo evento de mensagem para um contato específico
   emitNewMessage(contactId: string, message: any) {
-    console.log(`[Socket] Emitindo 'message:new' para o contato: ${contactId}`);
+    //console.log(`[Socket] Emitindo 'message:new' para o contato: ${contactId}`);
     this.server.emit('message:new', { contactId, message });
   }
 
+  // Método para emitir uma atualização de contato para um contato específico
   emitContactUpdate(contact: any) {
-    console.log(`[Socket] Emitindo 'contact.update' para: ${contact.id}`);
+    //console.log(`[Socket] Emitindo 'contact.update' para: ${contact.id}`);
     this.server.emit('contact:update', contact);
   }
 }

@@ -4,7 +4,7 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
-// Importe se estiver usando Nest com Express por baixo (default)
+
 // import * as passport from 'passport'; 
 
 async function bootstrap() {
@@ -18,7 +18,7 @@ async function bootstrap() {
   // Isso permite que funcione tanto no Localhost quanto na Vercel ao mesmo tempo
   const allowedOrigins = frontendUrl.split(',').map(url => url.trim());
 
-  console.log('[CORS] Origens permitidas:', allowedOrigins);
+  //console.log('[CORS] Origens permitidas:', allowedOrigins);
 
   // 3. Configuração do CORS Dinâmica
   app.enableCors({
@@ -36,7 +36,7 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3000;
   await app.listen(port, '127.0.0.1');
-  console.log(`[Bootstrap] Servidor rodando na porta ${port}`);
+  //console.log(`[Bootstrap] Servidor rodando na porta ${port}`);
 
 
 

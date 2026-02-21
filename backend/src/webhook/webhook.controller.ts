@@ -22,13 +22,13 @@ export class WebhookController {
     @Query('hub.challenge') challenge: string,
     @Res() res: Response,
   ) {
-    // Defina uma senha forte no seu .env, ex: META_VERIFY_TOKEN=senha-secreta-do-alex
+    // Defina uma senha forte no seu .env, ex: META_VERIFY_TOKEN=senha-super-secreta-123
     const MY_TOKEN = process.env.META_VERIFY_TOKEN || 'senha-padrao-dev';
 
-    console.log(`[Webhook] Tentativa de verificação recebida. Token: ${token}`);
+   
 
     if (mode === 'subscribe' && token === MY_TOKEN) {
-      console.log('[Webhook] ✅ URL Verificada com sucesso pela Meta!');
+      //console.log('[Webhook] ✅ URL Verificada com sucesso pela Meta!');
       return res.status(HttpStatus.OK).send(challenge);
     } 
     

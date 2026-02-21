@@ -64,7 +64,7 @@ export class AuthController {
   async connectWhatsapp(@Body() body: any, @Request() req) {
     
     // Log para confirmar que os dados chegaram
-    console.log('📦 [Controller] Payload recebido do Frontend:', body);
+    //console.log('📦 [Controller] Payload recebido do Frontend:', body);
 
     // O Frontend envia: code, redirect_uri, waba_id, phone_id
     // Precisamos repassar EXATAMENTE isso para o serviço

@@ -55,21 +55,24 @@ export class StorageService {
     const publicUrl = `${this.publicUrlBase}/${uniqueFileName}`;
 
     try {
+      // 6. Usa a config da classe para se conectar
       await client.access(this.ftpConfig); // 6. Usa a config da classe
-      console.log(`Conectado com sucesso via FTPS a ${this.ftpConfig.host}`);
+      //console.log(`Conectado com sucesso via FTPS a ${this.ftpConfig.host}`);
 
+      // O 'file.buffer' é um Buffer do Node.js, e o 'Readable.from' converte ele em um Readable Stream, que é o que o 'basic-ftp' espera para uploads.
       const readableStream = Readable.from(file.buffer);
+      // O 'remotePath' é o caminho completo onde o arquivo será salvo no servidor FTP. Ele deve incluir o nome do arquivo.
       await client.uploadFrom(readableStream, remotePath);
-      console.log(`Arquivo enviado com sucesso para: ${remotePath}`);
+      //console.log(`Arquivo enviado com sucesso para: ${remotePath}`);
 
       // AGENDAMENTO DA EXCLUSÃO
-      const VINTE_DIAS_EM_MS = 20 * 24 * 60 * 60 * 1000;
+      const VINTE_DIAS_EM_MS = 20 * 24 * 60 * 60 * 1000; // 20 dias em milissegundos
       setTimeout(() => {
         // 7. Agora o 'this' funciona, pois estamos dentro de um método de classe
         this.deleteFileFromHostGator(remotePath);
       }, VINTE_DIAS_EM_MS);
 
-      console.log(`Exclusão do arquivo ${remotePath} agendada para daqui a 20 dias.`);
+      //console.log(`Exclusão do arquivo ${remotePath} agendada para daqui a 20 dias.`);
 
       return publicUrl;
     } catch (err) {
@@ -90,10 +93,11 @@ export class StorageService {
     const client = new ftp.Client();
     try {
       await client.access(this.ftpConfig); // 8. Usa a config da classe
+      
       await client.remove(remotePath);
-      console.log(
+      /* console.log(
         `[AUTO-DELETE] Arquivo ${remotePath} excluído com sucesso.`,
-      );
+      ); */
     } catch (err) {
       console.error(`[AUTO-DELETE] Falha ao excluir o arquivo ${remotePath}:`, err);
     } finally {

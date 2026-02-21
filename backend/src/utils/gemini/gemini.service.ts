@@ -6,7 +6,7 @@ import { MessagePart } from '../bot.types';
 
 @Injectable()
 export class GeminiService {
-  
+  // Este método é responsável por enviar uma mensagem para o modelo Gemini e obter a resposta
   async getGeminiResponse(
     systemPrompt: string,
     history: Content[],
@@ -19,7 +19,9 @@ export class GeminiService {
     }
 
     try {
+      // Inicializa o cliente do Gemini com a chave de API
       const genAI = new GoogleGenerativeAI(geminiApiKey);
+      //
       const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' }); // Recomendo usar 'gemini-1.5-flash' se '2.5' não existir
       // Inicia o chat com o prompt do sistema como a primeira instrução
       const chat = model.startChat({
@@ -40,13 +42,18 @@ export class GeminiService {
       const userParts: Part[] = [];
 
       if (
+        // Se a nova mensagem do usuário for um áudio, tentamos enviar o áudio em Base64 para o Gemini
         newUserMessage.type === 'audio' &&
         newUserMessage.rawData &&
         newUserMessage.mimeType
       ) {
-        console.log(
+        
+        // Descomente o log abaixo para depurar o envio de áudio
+        /* console.log(
           `[Gemini] Enviando áudio (MimeType: ${newUserMessage.mimeType})...`,
-        );
+        ); */
+
+
         // 1. Adiciona o áudio em Base64
         userParts.push({
           inlineData: {
@@ -59,13 +66,17 @@ export class GeminiService {
           text: '(O usuário enviou o áudio acima. Responda diretamente ao conteúdo dele, sem precisar transcrevê-lo. Forneça uma resposta completa com base no que foi dito.)',
         });
       } else {
-        // Fallback: Se for texto ou se o áudio falhou no upload (rawData está vazio)
-        console.log(`[Gemini] Enviando texto: "${newUserMessage.text}"`);
+        
+        //console.log(`[Gemini] Enviando texto: "${newUserMessage.text}"`);
+        // Fallback: Se for texto ou se o áudio falhou no upload (rawData está vazio), envia como texto normal
         userParts.push({ text: newUserMessage.text });
       }
 
+      // Envia a mensagem do usuário para o Gemini e aguarda a resposta
       const result = await chat.sendMessage(userParts);
+      // Extrai o texto da resposta do Gemini
       const response = result.response;
+      
       return response.text();
     } catch (error) {
       console.error('Erro na comunicação com o Gemini:', error);

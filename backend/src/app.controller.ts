@@ -18,9 +18,9 @@ export class AppController {
   // Como o Controller é raiz, o caminho aqui define a URL completa após o domínio
   @Get('test/email') 
   async testEmail() {
-    const emailDestino = "alexsoares848@gmail.com"; // <--- TROQUE PELO SEU EMAIL PARA TESTAR
+    const emailDestino = ""; // <--- TROQUE PELO SEU EMAIL PARA TESTAR
 
-    console.log(`Tentando enviar email para ${emailDestino}...`);
+    //console.log(`Tentando enviar email para ${emailDestino}...`);
 
     try {
       await this.emailService.sendWelcomeEmail(
