@@ -501,4 +501,130 @@ async getTenantStatus(userId: string) {
 
     return { contact, session };
   }
+
+  // =================================================================
+  // 8. Enviar Mensagem via API (Para o n8n usar)
+  // =================================================================
+  async sendMessageFromApi(apiKey: string, phone: string, text: string) {
+    // 1. Acha o Tenant pela Chave de API
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { apiKey },
+      include: { whatsappSession: true }
+    });
+
+    if (!tenant) {
+      throw new BadRequestException('Chave de API inválida.');
+    }
+
+    // 2. Trava de Pagamento
+    this.checkTenantStatusOrFail(tenant);
+
+    // 3. Acha o Contato usando o telefone (waId) e o tenantId
+    const contact = await this.prisma.contact.findFirst({
+      where: { 
+        tenantId: tenant.id,
+        waId: phone 
+      }
+    });
+
+    if (!contact) {
+      throw new NotFoundException('Contato não encontrado para este telefone.');
+    }
+
+    // 4. Valida a janela de 24h
+    await this.validate24hWindowOrFail(contact);
+
+    const session = tenant.whatsappSession;
+    if (!session || !session.accessToken || !session.phoneNumberId) {
+      throw new InternalServerErrorException('WhatsApp não configurado para este bot.');
+    }
+
+    // 5. Manda a mensagem de fato
+    await this.whatsappService.sendTextMessage(
+      contact.waId,
+      text,
+      session.accessToken, 
+      session.phoneNumberId,
+    );
+
+    // 6. Salva no banco para aparecer no painel de chat
+    const newMessage = await this.prisma.message.create({
+      data: {
+        body: text,
+        role: 'MODEL',
+        status: 'sent',
+        type: 'text',
+        contactId: contact.id,
+      },
+    });
+    
+    // 7. Atualiza a tela em tempo real
+    this.eventsGateway.emitNewMessage(contact.id, newMessage);
+    return { success: true, message: 'Mensagem enviada pelo n8n com sucesso!', data: newMessage };
+  }
+
+  // =================================================================
+  // 9. Enviar TEMPLATE via API (Para Lembretes do n8n)
+  // =================================================================
+  async sendTemplateFromApi(
+    apiKey: string, 
+    phone: string, 
+    templateName: string, 
+    language: string, 
+    variables: string[]
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { apiKey },
+      include: { whatsappSession: true }
+    });
+
+    if (!tenant) throw new BadRequestException('Chave de API inválida.');
+    this.checkTenantStatusOrFail(tenant); // Trava de pagamento mantida!
+
+    const contact = await this.prisma.contact.findFirst({
+      where: { tenantId: tenant.id, waId: phone }
+    });
+
+    if (!contact) throw new NotFoundException('Contato não encontrado para este telefone.');
+
+    const session = tenant.whatsappSession;
+    if (!session || !session.accessToken || !session.phoneNumberId) {
+      throw new InternalServerErrorException('WhatsApp não configurado.');
+    }
+
+    // Monta as variáveis (ex: {{1}} vira o Nome, {{2}} vira a Hora)
+    const parameters: { type: "text"; text: string }[] = variables && variables.length > 0
+        ? variables.map((v) => ({ type: 'text', text: v }))
+        : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
+
+    try {
+      await this.whatsappService.sendTemplateMessageDynamic(
+        contact.waId,
+        templateName,
+        language,
+        parameters,
+        session.accessToken,
+        session.phoneNumberId,
+      );
+    } catch (error: any) {
+      this.logger.error('Erro ao enviar template via API n8n', error.message);
+      throw new BadRequestException(error.message);
+    }
+
+    // Salva no CRM
+    const message = await this.prisma.message.create({
+      data: {
+        contactId: contact.id,
+        role: 'MODEL',
+        body: `[Lembrete de Agenda: ${templateName}]`,
+        type: 'template',
+        status: 'sent',
+        templateName: templateName,
+        isTemplate: true,
+      },
+    });
+
+    this.eventsGateway.emitNewMessage(contact.id, message);
+    return { success: true, message: 'Template enviado com sucesso!', data: message };
+  }
 }

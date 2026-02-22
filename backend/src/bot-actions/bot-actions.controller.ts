@@ -12,6 +12,7 @@ import {
   Req,
   Request,
   UnauthorizedException,
+  Headers,
 } from '@nestjs/common';
 import { BotActionsService } from './bot-actions.service';
 import { AuthGuard } from '@nestjs/passport';
@@ -128,5 +129,41 @@ export class BotActionsController {
     // Usamos o mesmo DTO e a mesma função do painel.
     // Assim, todas as travas (24h, pagamentos, etc) continuam funcionando!
     return this.botActionsService.sendMessageFromHuman(contactId, { text: body.text });
+  }
+
+  // =================================================================
+  // ROTA DO N8N: POST /messages/send
+  // =================================================================
+  @Post('send')
+  async sendFromN8n(
+    @Headers('x-api-key') apiKey: string,
+    @Body() body: { phone: string; message: string }
+  ) {
+    // Verifica se o n8n mandou a chave no cabeçalho
+    if (!apiKey) {
+      throw new UnauthorizedException('Chave x-api-key é obrigatória no header.');
+    }
+
+    // Chama o serviço que acabamos de criar
+    return this.botActionsService.sendMessageFromApi(apiKey, body.phone, body.message);
+  }
+
+  // =================================================================
+  // ROTA DO N8N PARA LEMBRETES: POST /messages/send-template
+  // =================================================================
+  @Post('send-template')
+  async sendTemplateFromN8n(
+    @Headers('x-api-key') apiKey: string,
+    @Body() body: { phone: string; templateName: string; language?: string; variables?: string[] }
+  ) {
+    if (!apiKey) throw new UnauthorizedException('Chave x-api-key é obrigatória no header.');
+
+    return this.botActionsService.sendTemplateFromApi(
+      apiKey, 
+      body.phone, 
+      body.templateName, 
+      body.language || 'pt_BR', 
+      body.variables || []
+    );
   }
 }
