@@ -32,7 +32,10 @@ export class AiProcessor extends WorkerHost {
     try {
       // 1. Busca Histórico Recente do Banco para contexto
       const recentMessages = await this.prisma.message.findMany({
-        where: { contactId: conversationId },
+        where: { 
+          contactId: conversationId,
+          type: { not: 'system_intent' } // ISSO IMPEDE A IA DE "VER" OS PRÓPRIOS GATILHOS DE AÇÃO QUE ELA MESMA GEROU, EVITANDO CONFUSÃO NO HISTÓRICO
+        },
         orderBy: { timestamp: 'asc' },
         take: 20, // Pegamos um pouco mais para garantir contexto
       });

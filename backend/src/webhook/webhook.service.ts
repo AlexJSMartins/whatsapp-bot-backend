@@ -40,7 +40,7 @@ interface BufferedMessage {
 export class WebhookService {
   private readonly logger = new Logger(WebhookService.name);
   private messageBuffers = new Map<string, BufferedMessage>();
-  private readonly BUFFER_DELAY_MS = 30000; // 30 segundos para acumular mensagens curtas
+  private readonly BUFFER_DELAY_MS = 20000; // 20 segundos para acumular mensagens curtas
   server: any;
 
   constructor(
