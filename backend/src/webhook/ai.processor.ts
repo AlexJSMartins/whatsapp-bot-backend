@@ -34,30 +34,46 @@ export class AiProcessor extends WorkerHost {
       const recentMessages = await this.prisma.message.findMany({
         where: { contactId: conversationId },
         orderBy: { timestamp: 'asc' },
-        take: 15,
+        take: 20, // Pegamos um pouco mais para garantir contexto
       });
 
-      const historyForGemini: Content[] = recentMessages.map((msg) => ({
-        role: msg.role === 'USER' ? 'user' : 'model',
-        parts: [{ text: msg.body }],
-      }));
+      const historyForGemini: Content[] = [];
+      let lastRole = '';
 
-      // 2. Monta o Prompt com os dados do Tenant
+      // 1: Mescla mensagens consecutivas. Se o lead mandou 3 frases separadas, junta tudo num balão só.
+      for (const msg of recentMessages) {
+        const role = msg.role === 'USER' ? 'user' : 'model';
+        if (role === lastRole && historyForGemini.length > 0) {
+          historyForGemini[historyForGemini.length - 1].parts[0].text += `\n${msg.body}`;
+        } else {
+          historyForGemini.push({ role, parts: [{ text: msg.body }] });
+          lastRole = role;
+        }
+      }
 
+      // Como a mensagem atual já foi salva no banco, ela está duplicada (no histórico e na variável).
+      // Remove o último balão do usuário do histórico e o usamos como a "Mensagem Atual".
+      let textoAtualConsolidado = userMessage.text;
+      if (historyForGemini.length > 0 && historyForGemini[historyForGemini.length - 1].role === 'user') {
+        const ultimoBlocoUser = historyForGemini.pop();
+        textoAtualConsolidado = ultimoBlocoUser!.parts[0].text;
+      }
+      userMessage.text = textoAtualConsolidado;
+
+      // 2. Monta o Prompt com os dados do Tenant (E FUSO HORÁRIO BRASILEIRO)
       const hoje = new Date();
-      const dataFormatada = hoje.toLocaleDateString('pt-BR');
-      const diaDaSemana = hoje.toLocaleDateString('pt-BR', { weekday: 'long' });
+      const timezoneBR = { timeZone: 'America/Sao_Paulo' }; // Trava no horário de Brasília
+      const dataFormatada = hoje.toLocaleDateString('pt-BR', timezoneBR);
+      const diaDaSemana = hoje.toLocaleDateString('pt-BR', { weekday: 'long', ...timezoneBR });
       
-      const contextoTemporal = `\n\n--- INFORMAÇÃO DE SISTEMA ---\nHOJE É: ${diaDaSemana}, 
-      dia ${dataFormatada}.\nUse esta data base para calcular qualquer termo como "hoje", "amanhã" ou "próxima semana".`;
-
+      const contextoTemporal = `\n\n--- INFORMAÇÃO DE SISTEMA ---\nHOJE É: ${diaDaSemana}, dia ${dataFormatada}.\nUse esta data base para calcular qualquer termo como "hoje", "amanhã" ou "próxima semana".`;
 
       let finalSystemPrompt = tenantConfig.geminiPromptTemplate
         ?.replace(/\${botName}/g, tenantConfig.botName || 'Assistente')
         ?.replace(/\${companyName}/g, tenantConfig.companyName || 'Empresa')
         ?.replace(/\${productData}/g, productData || '') || 'Seja um assistente útil e direto.';
 
-        // Concatena a data no final do prompt
+      // Concatena a data no final do prompt
       finalSystemPrompt += contextoTemporal;
 
       // 3. Chama o Gemini
