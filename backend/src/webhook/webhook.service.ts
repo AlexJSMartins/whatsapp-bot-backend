@@ -429,12 +429,10 @@ export class WebhookService {
       // 3. Execução do Funil Principal de Vendas
       if (!actionTaken && product && conversationState.status === 'IN_FUNNEL' && !conversationState.mainFunnelExecuted) {
         const salesFunnel = product.salesFunnel as any[];
-        if (salesFunnel && salesFunnel.length > 0) {
+       if (salesFunnel && salesFunnel.length > 0) {
           await markReadSuccess();
-          const introText = `Olá! Que bom que você se interessou pelo ${product.name}. \nPode ficar tranquilo que nosso atendimento aqui é 100% humano e seguro.`;
-
-          await this.whatsappService.sendTextMessage(userId, introText, tenantAccessToken, phoneNumberId);
-          await this.saveMessage(conversationId, 'MODEL', { type: 'text', text: introText });
+          
+          // AQUI: Passa o funil completo para o método de execução, que vai orquestrar tudo (simulação, envios, etc)
           await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
 
           await this.prisma.contact.update({

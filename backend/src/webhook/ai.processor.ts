@@ -43,10 +43,22 @@ export class AiProcessor extends WorkerHost {
       }));
 
       // 2. Monta o Prompt com os dados do Tenant
-      const finalSystemPrompt = tenantConfig.geminiPromptTemplate
+
+      const hoje = new Date();
+      const dataFormatada = hoje.toLocaleDateString('pt-BR');
+      const diaDaSemana = hoje.toLocaleDateString('pt-BR', { weekday: 'long' });
+      
+      const contextoTemporal = `\n\n--- INFORMAÇÃO DE SISTEMA ---\nHOJE É: ${diaDaSemana}, 
+      dia ${dataFormatada}.\nUse esta data base para calcular qualquer termo como "hoje", "amanhã" ou "próxima semana".`;
+
+
+      let finalSystemPrompt = tenantConfig.geminiPromptTemplate
         ?.replace(/\${botName}/g, tenantConfig.botName || 'Assistente')
         ?.replace(/\${companyName}/g, tenantConfig.companyName || 'Empresa')
         ?.replace(/\${productData}/g, productData || '') || 'Seja um assistente útil e direto.';
+
+        // Concatena a data no final do prompt
+      finalSystemPrompt += contextoTemporal;
 
       // 3. Chama o Gemini
       const botResponseText = await this.geminiService.getGeminiResponse(
