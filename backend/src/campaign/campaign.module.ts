@@ -8,6 +8,7 @@ import { StorageService } from 'src/utils/storage/storage.service';
 import { ConfigModule, ConfigService } from '@nestjs/config'; 
 import { BullModule } from '@nestjs/bullmq';
 import { CampaignProcessor } from './campaign.processor';
+import { CampaignGateway } from './campaign.gateway';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { CampaignProcessor } from './campaign.processor';
     StorageService,
     ConfigService, 
     CampaignProcessor,
+    CampaignGateway,
   ],
 })
 export class CampaignModule {}

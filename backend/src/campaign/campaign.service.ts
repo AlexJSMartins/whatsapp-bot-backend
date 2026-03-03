@@ -6,6 +6,9 @@ import { WhatsappService } from 'src/utils/whatsapp/whatsapp.service';
 import { StorageService } from 'src/utils/storage/storage.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
+
+import { randomUUID } from 'crypto';
+
 @Injectable()
 export class CampaignService {
   private readonly logger = new Logger(CampaignService.name);
@@ -83,6 +86,9 @@ export class CampaignService {
       mediaId = await this.whatsappService.uploadMediaToMeta(file, phoneNumberId, accessToken);
     }
 
+    // Gera um ID único para este disparo em massa
+    const batchId = randomUUID();
+
     // Dispara
     this.processCampaign(
       contacts, 
@@ -95,30 +101,21 @@ export class CampaignService {
       publicUrl,
       variables,
       customButtons,
-      headerText
+      headerText,
+      batchId
       
     );
 
     return { 
       message: `Disparo iniciado para ${contacts.length} contatos.`, 
-      count: contacts.length 
+      count: contacts.length,
+      batchId: batchId
     };
   }
 
   // --- FILA DE ENVIO ---
  private async processCampaign(
-    contacts: any[], 
-    phoneId: string, 
-    token: string, 
-    template: any, 
-    textBody: string, 
-    mediaId: string | null, 
-    mediaType: string | undefined,
-    publicUrl: string | null,
-    variables: any,
-    customButtons: any[],
-    headerText?: string
-  ) {
+contacts: any[], phoneId: string, token: string, template: any, textBody: string, mediaId: string | null, mediaType: string | undefined, publicUrl: string | null, variables: any, customButtons: any[], headerText?: string, batchId?: string  ) {
     this.logger.log(`Adicionando ${contacts.length} mensagens à fila de disparo.`);
 
     const jobs = contacts.map(contact => {
@@ -148,6 +145,7 @@ export class CampaignService {
           mediaUrl: publicUrl,
           messageType: template ? 'template' : (customButtons.length > 0 ? 'interactive' : (mediaType ? mediaType.toLowerCase() : 'text')),
           headerText: headerText || undefined,
+          batchId: batchId,
         },
         opts: {
           attempts: 3, // Tenta 3 vezes se a Meta der erro
