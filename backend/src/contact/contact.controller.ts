@@ -42,12 +42,12 @@ export class ContactController {
     return this.contactService.getUniqueTagsByTenant(tenantId);
   }
 
-  @Post()
   // ---
   // LÓGICA PRINCIPAL DO BOT: ENCONTRAR OU CRIAR
   // ---
-  async findOrCreate(createContactDto: CreateContactDto) {
-    const { waId, tenantId, name } = createContactDto;
+  @Post()
+  async findOrCreate(@Body() createContactDto: CreateContactDto) {
+    const { waId, tenantId, name, tags } = createContactDto;
     try {
       const existingContact = await this.prisma.contact.findFirst({
         where: { waId: waId, tenantId: tenantId },
@@ -63,17 +63,16 @@ export class ContactController {
           waId,
           name,
           tenant: { connect: { id: tenantId } },
-          tags: [], 
-          // ADICIONE ESTA LINHA:
+          tags: tags || [],
           lastMessageAt: new Date(), // Inicializa com a data de agora para aparecer no topo
         },
       });
     } catch (error: any) {
-        // ... (seu tratamento de erro continua igual)
-        console.error('Erro ao criar contato:', error);
-        if (error.code === 'P2025') throw new NotFoundException('Tenant não existe.');
-        if (error.code === 'P2002') throw new Error('Contato duplicado.');
-        throw new Error('Erro interno.');
+      // Tratamento de erros mais específico para Prisma
+      console.error('Erro ao criar contato:', error);
+      if (error.code === 'P2025') throw new NotFoundException('Tenant não existe.');
+      if (error.code === 'P2002') throw new Error('Contato duplicado.');
+      throw new Error('Erro interno.');
     }
   }
 

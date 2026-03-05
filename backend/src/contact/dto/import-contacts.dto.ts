@@ -1,3 +1,4 @@
+// src/contact/dto/import-contacts.dto.ts
 import { IsString, IsNotEmpty, IsArray, IsOptional } from 'class-validator';
 
 class ContactImportItem {

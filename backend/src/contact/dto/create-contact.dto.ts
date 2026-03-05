@@ -1,5 +1,5 @@
 // src/contact/dto/create-contact.dto.ts
-import { IsString, IsNotEmpty, IsOptional, IsUUID } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsUUID, IsArray } from 'class-validator';
 
 export class CreateContactDto {
   @IsString()
@@ -13,4 +13,9 @@ export class CreateContactDto {
   @IsUUID()
   @IsNotEmpty()
   tenantId: string; // ID da empresa à qual este contato pertence
+
+  @IsArray()
+  @IsString({ each: true }) // Garante que cada item dentro do array seja uma string
+  @IsOptional()
+  tags?: string[];
 }
