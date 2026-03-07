@@ -164,8 +164,9 @@ export class WebhookService {
       });
       this.eventsGateway.emitContactUpdate({
         id: contact.id,
+        tenantId: tenantConfig.id,
         is24hWindowOpen: true,
-        lastCustomerMessageAt: contact.lastCustomerMessageAt,
+        ...(contact.lastCustomerMessageAt && { lastCustomerMessageAt: contact.lastCustomerMessageAt }),
       });
 
 
@@ -177,10 +178,15 @@ export class WebhookService {
         const savedMsg = await this.saveMessage(contact.id, 'USER', userMessage, wamid);
 
 
-        this.eventsGateway.emitNewMessage(contact.id, savedMsg);
+        this.eventsGateway.emitNewMessage(
+          tenantConfig.id,
+          contact.id,
+          savedMsg
+        );
 
         this.eventsGateway.emitContactUpdate({
           id: contact.id,
+          tenantId: tenantConfig.id,
           lastMessageAt: new Date(),
         });
 
@@ -429,9 +435,9 @@ export class WebhookService {
       // 3. Execução do Funil Principal de Vendas
       if (!actionTaken && product && conversationState.status === 'IN_FUNNEL' && !conversationState.mainFunnelExecuted) {
         const salesFunnel = product.salesFunnel as any[];
-       if (salesFunnel && salesFunnel.length > 0) {
+        if (salesFunnel && salesFunnel.length > 0) {
           await markReadSuccess();
-          
+
           // AQUI: Passa o funil completo para o método de execução, que vai orquestrar tudo (simulação, envios, etc)
           await this.executeFunnel(userId, conversationId, salesFunnel, conversationState, tenantAccessToken, phoneNumberId);
 
@@ -650,10 +656,18 @@ export class WebhookService {
     });
 
 
-    this.eventsGateway.emitContactUpdate({
-      id: contactId,
-      lastMessageAt: new Date(),
-    });
+   const contact = await this.prisma.contact.findUnique({
+  where: { id: contactId },
+  select: { tenantId: true }
+});
+
+if (contact) {
+  this.eventsGateway.emitContactUpdate({
+    id: contactId,
+    tenantId: contact.tenantId,
+    lastMessageAt: new Date(),
+  });
+}
 
 
 

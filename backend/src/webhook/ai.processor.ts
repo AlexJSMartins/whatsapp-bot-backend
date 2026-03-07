@@ -142,7 +142,7 @@ export class AiProcessor extends WorkerHost {
                 where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
                 data: { status: 'respondido' }
             });
-            this.eventsGateway.emitNewMessage(conversationId, savedMsg);
+            this.eventsGateway.emitNewMessage(conversationId, tenantConfig.id, savedMsg);
 
         } else {
             // 5c. FLUXO NORMAL (Sem Ação) - O Gemini apenas conversou
@@ -170,9 +170,10 @@ export class AiProcessor extends WorkerHost {
                 data: { status: 'respondido' }
             });
 
-            this.eventsGateway.emitNewMessage(conversationId, savedMsg);
+            this.eventsGateway.emitNewMessage(conversationId, tenantConfig.id, savedMsg);
             this.eventsGateway.emitContactUpdate({
                 id: conversationId,
+                tenantId: tenantConfig.id,
                 lastMessageAt: new Date(),
             });
             this.logger.log(`[Job ${job.id}] ✅ Resposta da IA enviada com sucesso.`);

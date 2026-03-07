@@ -51,8 +51,8 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       
       
-      // Opcional: Colocar o usuário em uma "sala" com o ID dele para notificações privadas
-      // client.join(payload.sub); 
+      //  Coloca o usuário em uma "sala" com o ID dele para notificações privadas
+      client.join(payload.tenantId); 
 
     } catch (error) {
       console.error(`[Socket] Conexão recusada: Token inválido (ID: ${client.id})`);
@@ -65,14 +65,25 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   // Método para emitir um novo evento de mensagem para um contato específico
-  emitNewMessage(contactId: string, message: any) {
+  emitNewMessage(tenantId: string, contactId: string, message: any) {
     //console.log(`[Socket] Emitindo 'message:new' para o contato: ${contactId}`);
-    this.server.emit('message:new', { contactId, message });
+    this.server.to(tenantId).emit('message:new', {
+    contactId,
+    message,
+  });
   }
 
   // Método para emitir uma atualização de contato para um contato específico
-  emitContactUpdate(contact: any) {
-    //console.log(`[Socket] Emitindo 'contact.update' para: ${contact.id}`);
-    this.server.emit('contact:update', contact);
-  }
+  emitContactUpdate(contact: {
+  id: string;
+  tenantId: string;
+  lastMessageAt?: Date;
+  lastCustomerMessageAt?: Date;
+  is24hWindowOpen?: boolean;
+  botStatus?: string;
+}) {
+  if (!contact.tenantId) return;
+
+  this.server.to(contact.tenantId).emit('contact:update', contact);
+}
 }

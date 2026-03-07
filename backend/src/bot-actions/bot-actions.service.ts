@@ -25,27 +25,27 @@ export class BotActionsService {
     private whatsappService: WhatsappService,
     private storageService: StorageService,
     private eventsGateway: EventsGateway,
-  ) {}
-  
+  ) { }
+
   // Método auxiliar para verificar saúde do Tenant
   private checkTenantStatusOrFail(tenant: any) {
     const validStatuses = ['ACTIVE', 'TRIAL'];
-    
+
     // Se não for ATIVO ou TRIAL, bloqueia
     if (!validStatuses.includes(tenant.status)) {
-        throw new BadRequestException(
-            `Sua conta está com status: ${tenant.status}. Regularize seu pagamento para enviar mensagens.`
-        );
+      throw new BadRequestException(
+        `Sua conta está com status: ${tenant.status}. Regularize seu pagamento para enviar mensagens.`
+      );
     }
 
     // Se for TRIAL ou ACTIVE, verifica se venceu a data
     if (tenant.expiresAt && new Date(tenant.expiresAt) < new Date()) {
-         throw new BadRequestException(
-            'Seu plano expirou. Renove sua assinatura para continuar.'
-        );
+      throw new BadRequestException(
+        'Seu plano expirou. Renove sua assinatura para continuar.'
+      );
     }
   }
-async getTenantStatus(userId: string) {
+  async getTenantStatus(userId: string) {
     // PROTEÇÃO: Se userId vier nulo/undefined, retorna erro logo de cara
     if (!userId) {
       this.logger.error('[getTenantStatus] userId is undefined');
@@ -54,11 +54,11 @@ async getTenantStatus(userId: string) {
 
     // Busca o usuário e seu tenant de forma limpa
     const user = await this.prisma.user.findUnique({
-      where: { 
+      where: {
         id: userId // Passa o ID diretamente
       },
-      include: { 
-        tenant: true 
+      include: {
+        tenant: true
       },
     });
 
@@ -77,42 +77,44 @@ async getTenantStatus(userId: string) {
 
     return { status };
   }
-  
-  
+
+
   // VALIDAÇÃO DA JANELA DE 24H
   private async validate24hWindowOrFail(contact: any) {
-  if (!contact.lastCustomerMessageAt) {
-    // Nunca falou → considera fechado
-    throw new BadRequestException(
-      'Janela de 24h encerrada. Envie um template aprovado.'
-    );
+    if (!contact.lastCustomerMessageAt) {
+      // Nunca falou → considera fechado
+      throw new BadRequestException(
+        'Janela de 24h encerrada. Envie um template aprovado.'
+      );
+    }
+
+    const diffHours =
+      (Date.now() - new Date(contact.lastCustomerMessageAt).getTime()) /
+      (1000 * 60 * 60);
+
+    const windowOpen = diffHours < 24;
+
+    if (!windowOpen) {
+      // Fecha no banco (fonte da verdade)
+      await this.prisma.contact.update({
+        where: { id: contact.id },
+        data: { is24hWindowOpen: false },
+      });
+
+      // Atualiza frontend em tempo real
+      this.eventsGateway.emitContactUpdate({
+        id: contact.id,
+        is24hWindowOpen: false,
+        lastCustomerMessageAt: contact.lastCustomerMessageAt,
+        tenantId: contact.tenantId,
+        botStatus: contact.botStatus,
+      });
+
+      throw new BadRequestException(
+        'Janela de 24h encerrada. Envie um template aprovado.'
+      );
+    }
   }
-
-  const diffHours =
-    (Date.now() - new Date(contact.lastCustomerMessageAt).getTime()) /
-    (1000 * 60 * 60);
-
-  const windowOpen = diffHours < 24;
-
-  if (!windowOpen) {
-    // Fecha no banco (fonte da verdade)
-    await this.prisma.contact.update({
-      where: { id: contact.id },
-      data: { is24hWindowOpen: false },
-    });
-
-    // Atualiza frontend em tempo real
-    this.eventsGateway.emitContactUpdate({
-      id: contact.id,
-      is24hWindowOpen: false,
-      lastCustomerMessageAt: contact.lastCustomerMessageAt,
-    });
-
-    throw new BadRequestException(
-      'Janela de 24h encerrada. Envie um template aprovado.'
-    );
-  }
-}
 
 
   // 1. Marcar como Lido
@@ -139,27 +141,27 @@ async getTenantStatus(userId: string) {
       data: { status: 'read' },
     });
 
-    const contact = await this.prisma.contact.findUnique({ 
-        where: { id: contactId },
-        include: { 
-          tenant: {
-            include: { whatsappSession: true } 
-          } 
+    const contact = await this.prisma.contact.findUnique({
+      where: { id: contactId },
+      include: {
+        tenant: {
+          include: { whatsappSession: true }
         }
+      }
     });
 
     const session = contact?.tenant?.whatsappSession;
 
     if (session?.accessToken && session?.phoneNumberId) {
-        unreadMessages.forEach(msg => {
-            if (msg.wamid) {
-                this.whatsappService.markMessageAsRead(
-                    msg.wamid,
-                    session.accessToken,  
-                    session.phoneNumberId 
-                ).catch(e => console.error("Erro ao marcar lido na Meta:", e.message));
-            }
-        });
+      unreadMessages.forEach(msg => {
+        if (msg.wamid) {
+          this.whatsappService.markMessageAsRead(
+            msg.wamid,
+            session.accessToken,
+            session.phoneNumberId
+          ).catch(e => console.error("Erro ao marcar lido na Meta:", e.message));
+        }
+      });
     }
 
     return { success: true, count: unreadMessages.length };
@@ -171,10 +173,10 @@ async getTenantStatus(userId: string) {
       where: { tenantId },
       include: {
         _count: {
-          select: { 
-            messages: { 
-              where: { role: 'USER', status: { not: 'read' } } 
-            } 
+          select: {
+            messages: {
+              where: { role: 'USER', status: { not: 'read' } }
+            }
           }
         },
         tenant: {
@@ -201,12 +203,12 @@ async getTenantStatus(userId: string) {
     this.checkTenantStatusOrFail(contact.tenant);
 
     // REGRA DA JANELA DE 24H
-  await this.validate24hWindowOrFail(contact);
+    await this.validate24hWindowOrFail(contact);
 
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      session.accessToken, 
+      session.accessToken,
       session.phoneNumberId,
     );
 
@@ -219,13 +221,13 @@ async getTenantStatus(userId: string) {
         contactId: contactId,
       },
     });
-    
-    this.eventsGateway.emitNewMessage(contactId, newMessage);
+
+    this.eventsGateway.emitNewMessage(contactId, contact.tenantId, newMessage);
     return newMessage;
   }
 
   // 4. Enviar Template (CORRIGIDO)
- async sendTemplate(
+  async sendTemplate(
     tenantId: string,
     contactId: string,
     data: {
@@ -261,18 +263,18 @@ async getTenantStatus(userId: string) {
       );
     }
     // TRAVA DE PAGAMENTO
-     this.checkTenantStatusOrFail(contact.tenant);
+    this.checkTenantStatusOrFail(contact.tenant);
 
-    
+
     const parameters: { type: "text"; text: string }[] =
       data.variables && data.variables.length > 0
         ? data.variables.map((v) => ({ type: 'text', text: v }))
         : [
-            {
-              type: 'text',
-              text: (contact.name || 'Cliente').split(' ')[0],
-            },
-          ];
+          {
+            type: 'text',
+            text: (contact.name || 'Cliente').split(' ')[0],
+          },
+        ];
 
     try {
       await this.whatsappService.sendTemplateMessageDynamic(
@@ -303,7 +305,7 @@ async getTenantStatus(userId: string) {
       },
     });
 
-    this.eventsGateway.emitNewMessage(contactId, message);
+    this.eventsGateway.emitNewMessage(contactId, contact.tenantId, message);
     return message;
   }
 
@@ -311,7 +313,7 @@ async getTenantStatus(userId: string) {
   async sendMediaFromHuman(
     contactId: string,
     file: Express.Multer.File,
-    publicUrl?: string, 
+    publicUrl?: string,
   ) {
     if (!file) {
       throw new BadRequestException('Arquivo não enviado.');
@@ -321,21 +323,21 @@ async getTenantStatus(userId: string) {
 
     // TRAVA DE PAGAMENTO DO TENANT
     this.checkTenantStatusOrFail(contact.tenant);
-    
+
     // REGRA DA JANELA DE 24H
     await this.validate24hWindowOrFail(contact);
-    
+
     const tenantAccessToken = session.accessToken;
     const phoneNumberId = session.phoneNumberId;
 
     //console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
-    
+
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
       tenantAccessToken,
     );
-    
+
     //console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
 
     // Upload HostGator
@@ -349,14 +351,14 @@ async getTenantStatus(userId: string) {
     }
 
     let messageType: MessagePart['type'] = 'document';
-    const caption = file.originalname; 
+    const caption = file.originalname;
 
     if (file.mimetype.startsWith('image/')) {
       messageType = 'image';
       await this.whatsappService.sendImageMessageById(
         contact.waId,
         mediaId,
-        '', 
+        '',
         tenantAccessToken,
         phoneNumberId,
       );
@@ -373,7 +375,7 @@ async getTenantStatus(userId: string) {
       await this.whatsappService.sendVideoMessageById(
         contact.waId,
         mediaId,
-        '', 
+        '',
         tenantAccessToken,
         phoneNumberId,
       );
@@ -382,7 +384,7 @@ async getTenantStatus(userId: string) {
       await this.whatsappService.sendDocumentMessageById(
         contact.waId,
         mediaId,
-        caption, 
+        caption,
         tenantAccessToken,
         phoneNumberId,
       );
@@ -394,13 +396,13 @@ async getTenantStatus(userId: string) {
         role: 'MODEL',
         status: 'sent',
         type: messageType,
-        mediaUrl: publicUrlForHistory || publicUrl, 
+        mediaUrl: publicUrlForHistory || publicUrl,
         mimeType: file.mimetype,
         contactId: contactId,
       },
     });
 
-    this.eventsGateway.emitNewMessage(contactId, newMessage);
+    this.eventsGateway.emitNewMessage(contactId, contact.tenantId, newMessage);
     return newMessage;
   }
 
@@ -413,13 +415,20 @@ async getTenantStatus(userId: string) {
       `Atualizando status para ${contactId}: ${toggleStatusDto.status}`,
     ); */
     const updatedContact = await this.prisma.contact.update({
-      where: { id: contactId },
+      where: { id: contactId, },
       data: {
         botStatus: toggleStatusDto.status,
       },
     });
-    
-    this.eventsGateway.emitContactUpdate(updatedContact);
+
+    this.eventsGateway.emitContactUpdate({
+      id: updatedContact.id,
+      tenantId: updatedContact.tenantId,
+      botStatus: updatedContact.botStatus ?? undefined,
+      is24hWindowOpen: updatedContact.is24hWindowOpen,
+      lastMessageAt: updatedContact.lastMessageAt ?? undefined,
+      lastCustomerMessageAt: updatedContact.lastCustomerMessageAt ?? undefined,
+    });
     return updatedContact;
   }
 
@@ -428,8 +437,8 @@ async getTenantStatus(userId: string) {
     const { tag, action } = updateTagDto;
 
     if (action === 'add') {
-      const current = await this.prisma.contact.findUnique({where: {id: contactId}, select: {tags: true}});
-      if(current?.tags.includes(tag)) return current;
+      const current = await this.prisma.contact.findUnique({ where: { id: contactId }, select: { tags: true } });
+      if (current?.tags.includes(tag)) return current;
 
       return this.prisma.contact.update({
         where: { id: contactId },
@@ -444,7 +453,7 @@ async getTenantStatus(userId: string) {
       });
 
       if (!contact) throw new NotFoundException(`Contato ${contactId} não encontrado`);
-      
+
       const newTags = contact.tags.filter((t) => t !== tag);
 
       return this.prisma.contact.update({
@@ -478,7 +487,7 @@ async getTenantStatus(userId: string) {
       where: { id: contactId },
       include: {
         tenant: {
-          include: { whatsappSession: true } 
+          include: { whatsappSession: true }
         },
       },
     });
@@ -488,7 +497,7 @@ async getTenantStatus(userId: string) {
     }
 
     if (!contact.tenant) {
-        throw new InternalServerErrorException(`Contato sem Tenant vinculado.`);
+      throw new InternalServerErrorException(`Contato sem Tenant vinculado.`);
     }
 
     const session = contact.tenant.whatsappSession;
@@ -521,9 +530,9 @@ async getTenantStatus(userId: string) {
 
     // 3. Acha o Contato usando o telefone (waId) e o tenantId
     const contact = await this.prisma.contact.findFirst({
-      where: { 
+      where: {
         tenantId: tenant.id,
-        waId: phone 
+        waId: phone
       }
     });
 
@@ -543,7 +552,7 @@ async getTenantStatus(userId: string) {
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      session.accessToken, 
+      session.accessToken,
       session.phoneNumberId,
     );
 
@@ -557,9 +566,9 @@ async getTenantStatus(userId: string) {
         contactId: contact.id,
       },
     });
-    
+
     // 7. Atualiza a tela em tempo real
-    this.eventsGateway.emitNewMessage(contact.id, newMessage);
+    this.eventsGateway.emitNewMessage(contact.id, contact.tenantId, newMessage);
     return { success: true, message: 'Mensagem enviada pelo n8n com sucesso!', data: newMessage };
   }
 
@@ -567,10 +576,10 @@ async getTenantStatus(userId: string) {
   // 9. Enviar TEMPLATE via API (Para Lembretes do n8n)
   // =================================================================
   async sendTemplateFromApi(
-    apiKey: string, 
-    phone: string, 
-    templateName: string, 
-    language: string, 
+    apiKey: string,
+    phone: string,
+    templateName: string,
+    language: string,
     variables: string[]
   ) {
     const tenant = await this.prisma.tenant.findUnique({
@@ -594,8 +603,8 @@ async getTenantStatus(userId: string) {
 
     // Monta as variáveis (ex: {{1}} vira o Nome, {{2}} vira a Hora)
     const parameters: { type: "text"; text: string }[] = variables && variables.length > 0
-        ? variables.map((v) => ({ type: 'text', text: v }))
-        : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
+      ? variables.map((v) => ({ type: 'text', text: v }))
+      : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
 
     try {
       await this.whatsappService.sendTemplateMessageDynamic(
@@ -624,7 +633,7 @@ async getTenantStatus(userId: string) {
       },
     });
 
-    this.eventsGateway.emitNewMessage(contact.id, message);
+    this.eventsGateway.emitNewMessage(contact.id, contact.tenantId, message);
     return { success: true, message: 'Template enviado com sucesso!', data: message };
   }
 }
