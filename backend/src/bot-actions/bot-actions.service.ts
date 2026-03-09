@@ -421,6 +421,7 @@ export class BotActionsService {
       },
     });
 
+
     this.eventsGateway.emitContactUpdate({
       id: updatedContact.id,
       tenantId: updatedContact.tenantId,
