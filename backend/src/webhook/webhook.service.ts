@@ -40,7 +40,7 @@ interface BufferedMessage {
 export class WebhookService {
   private readonly logger = new Logger(WebhookService.name);
   private messageBuffers = new Map<string, BufferedMessage>();
-  private readonly BUFFER_DELAY_MS = 20000; // 20 segundos para acumular mensagens curtas
+  private readonly BUFFER_DELAY_MS = 8000; // 8 segundos para acumular mensagens curtas
   server: any;
 
   constructor(
@@ -691,7 +691,7 @@ if (contact) {
         contact: { id: contact.id, waId: contact.waId, name: contact.name, tags: contact.tags },
         message: { type: messagePayload.type, text: messagePayload.text, mediaUrl: messagePayload.mediaUrl },
         timestamp: new Date().toISOString()
-      }, { timeout: 3000 }); // ⬅️ ADICIONE ISSO AQUI: Desiste em 3 segundos se o n8n estiver fora
+      }, { timeout: 3000 }); // Desiste em 3 segundos se o n8n estiver fora
 
     } catch (error: any) {
       this.logger.warn(`[n8n] Falha ao disparar webhook (n8n pode estar offline). Seguindo fluxo normal.`);
