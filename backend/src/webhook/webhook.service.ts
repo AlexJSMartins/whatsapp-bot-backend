@@ -301,6 +301,12 @@ export class WebhookService {
       return { type: 'text', text: message.text.body };
     }
 
+    // TRATAMENTO DE BOTÕES DE TEMPLATE
+    if (msgType === 'button') {
+      // Quando o cliente clica no botão do template, a Meta manda message.button.text
+      return { type: 'text', text: message.button.text };
+    }
+
     if (msgType === 'interactive') {
       if (message.interactive.type === 'list_reply') {
         return { type: 'text', text: message.interactive.list_reply.title };
