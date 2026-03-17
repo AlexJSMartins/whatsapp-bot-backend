@@ -1,3 +1,4 @@
+// backend/src/bot-actions/bot-actions.service.ts
 import {
   Injectable,
   NotFoundException,
@@ -44,7 +45,6 @@ export class BotActionsService {
       );
     }
   }
-
   async getTenantStatus(userId: string) {
     // PROTEÇÃO: Se userId vier nulo/undefined, retorna erro logo de cara
     if (!userId) {
@@ -77,6 +77,7 @@ export class BotActionsService {
 
     return { status };
   }
+
 
   // VALIDAÇÃO DA JANELA DE 24H
   private async validate24hWindowOrFail(contact: any) {
@@ -115,6 +116,7 @@ export class BotActionsService {
     }
   }
 
+
   // 1. Marcar como Lido
   async markMessagesAsRead(contactId: string) {
     const unreadMessages = await this.prisma.message.findMany({
@@ -150,7 +152,6 @@ export class BotActionsService {
 
     const session = contact?.tenant?.whatsappSession;
 
-    // A marcação de leitura continua usando o token da sessão localmente (é seguro)
     if (session?.accessToken && session?.phoneNumberId) {
       unreadMessages.forEach(msg => {
         if (msg.wamid) {
@@ -205,15 +206,17 @@ export class BotActionsService {
     await this.validate24hWindowOrFail(contact);
 
     // Usamos o token infinito do ambiente!
-   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenParaUsar) {
+    const tokenInfinito = process.env.WHATSAPP_SYSTEM_TOKEN;
+
+    // Condição de segurança extra: se por algum motivo o token infinito não estiver configurado, lançamos um erro claro (isso evita que o sistema tente enviar mensagens sem token e falhe silenciosamente)
+    if (!tokenInfinito) {
       throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      tokenParaUsar,
+      tokenInfinito,
       session.phoneNumberId,
     );
 
@@ -262,13 +265,14 @@ export class BotActionsService {
 
     const session = contact.tenant?.whatsappSession;
 
-    if (!session?.phoneNumberId) {
+    if (!session?.accessToken || !session?.phoneNumberId) {
       throw new InternalServerErrorException(
         'Sessão do WhatsApp inválida',
       );
     }
     // TRAVA DE PAGAMENTO
     this.checkTenantStatusOrFail(contact.tenant);
+
 
     const parameters: { type: "text"; text: string }[] =
       data.variables && data.variables.length > 0
@@ -280,19 +284,13 @@ export class BotActionsService {
           },
         ];
 
-    // Usamos o token infinito do ambiente!
-   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenParaUsar) {
-      throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
-    }
-
     try {
       await this.whatsappService.sendTemplateMessageDynamic(
         contact.waId,
         data.templateName,
         data.language,
         parameters,
-        tokenParaUsar,
+        session.accessToken,
         session.phoneNumberId,
       );
     } catch (error: any) {
@@ -337,24 +335,24 @@ export class BotActionsService {
     // REGRA DA JANELA DE 24H
     await this.validate24hWindowOrFail(contact);
 
+    const tenantAccessToken = session.accessToken;
     const phoneNumberId = session.phoneNumberId;
 
-    // Usamos o token infinito do ambiente!
-   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenParaUsar) {
-      throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
-    }
+    //console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
 
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
-      tokenParaUsar,
+      tenantAccessToken,
     );
+
+    //console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
 
     // Upload HostGator
     let publicUrlForHistory: string;
     try {
       publicUrlForHistory = await this.storageService.uploadFileToHostGator(file);
+      //console.log(`[Histórico] Upload para HostGator concluído: ${publicUrlForHistory}`);
     } catch (storageError) {
       console.error(`[Histórico] Falha no upload para HostGator:`, storageError);
       publicUrlForHistory = '';
@@ -369,7 +367,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        tokenParaUsar,
+        tenantAccessToken,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('audio/')) {
@@ -377,7 +375,7 @@ export class BotActionsService {
       await this.whatsappService.sendAudioMessageById(
         contact.waId,
         mediaId,
-        tokenParaUsar,
+        tenantAccessToken,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('video/')) {
@@ -386,7 +384,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        tokenParaUsar,
+        tenantAccessToken,
         phoneNumberId,
       );
     } else {
@@ -395,7 +393,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         caption,
-        tokenParaUsar,
+        tenantAccessToken,
         phoneNumberId,
       );
     }
@@ -421,12 +419,16 @@ export class BotActionsService {
     contactId: string,
     toggleStatusDto: ToggleStatusDto,
   ) {
+    /* console.log(
+      `Atualizando status para ${contactId}: ${toggleStatusDto.status}`,
+    ); */
     const updatedContact = await this.prisma.contact.update({
       where: { id: contactId, },
       data: {
         botStatus: toggleStatusDto.status,
       },
     });
+
 
     this.eventsGateway.emitContactUpdate({
       id: updatedContact.id,
@@ -509,8 +511,7 @@ export class BotActionsService {
 
     const session = contact.tenant.whatsappSession;
 
-    // Removemos a obrigatoriedade do accessToken antigo aqui também
-    if (!session || !session.phoneNumberId) {
+    if (!session || !session.accessToken || !session.phoneNumberId) {
       throw new InternalServerErrorException(
         `Bot "${contact.tenant.name}" não tem uma conexão de WhatsApp válida configurada.`,
       );
@@ -552,21 +553,15 @@ export class BotActionsService {
     await this.validate24hWindowOrFail(contact);
 
     const session = tenant.whatsappSession;
-    if (!session || !session.phoneNumberId) {
+    if (!session || !session.accessToken || !session.phoneNumberId) {
       throw new InternalServerErrorException('WhatsApp não configurado para este bot.');
-    }
-
-    // Usamos o token infinito do ambiente!
-   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenParaUsar) {
-      throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
     // 5. Manda a mensagem de fato
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      tokenParaUsar,
+      session.accessToken,
       session.phoneNumberId,
     );
 
@@ -611,7 +606,7 @@ export class BotActionsService {
     if (!contact) throw new NotFoundException('Contato não encontrado para este telefone.');
 
     const session = tenant.whatsappSession;
-    if (!session || !session.phoneNumberId) {
+    if (!session || !session.accessToken || !session.phoneNumberId) {
       throw new InternalServerErrorException('WhatsApp não configurado.');
     }
 
@@ -620,19 +615,13 @@ export class BotActionsService {
       ? variables.map((v) => ({ type: 'text', text: v }))
       : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
 
-    // Usamos o token infinito do ambiente!
-   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenParaUsar) {
-      throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
-    }
-
     try {
       await this.whatsappService.sendTemplateMessageDynamic(
         contact.waId,
         templateName,
         language,
         parameters,
-        tokenParaUsar,
+        session.accessToken,
         session.phoneNumberId,
       );
     } catch (error: any) {
