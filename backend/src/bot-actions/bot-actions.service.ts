@@ -205,15 +205,15 @@ export class BotActionsService {
     await this.validate24hWindowOrFail(contact);
 
     // Usamos o token infinito do ambiente!
-    const tokenInfinito = process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenInfinito) {
+   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
+    if (!tokenParaUsar) {
       throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      tokenInfinito,
+      tokenParaUsar,
       session.phoneNumberId,
     );
 
@@ -281,8 +281,8 @@ export class BotActionsService {
         ];
 
     // Usamos o token infinito do ambiente!
-    const tokenInfinito = process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenInfinito) {
+   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
+    if (!tokenParaUsar) {
       throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
@@ -292,7 +292,7 @@ export class BotActionsService {
         data.templateName,
         data.language,
         parameters,
-        tokenInfinito,
+        tokenParaUsar,
         session.phoneNumberId,
       );
     } catch (error: any) {
@@ -340,15 +340,15 @@ export class BotActionsService {
     const phoneNumberId = session.phoneNumberId;
 
     // Usamos o token infinito do ambiente!
-    const tokenInfinito = process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenInfinito) {
+   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
+    if (!tokenParaUsar) {
       throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
-      tokenInfinito,
+      tokenParaUsar,
     );
 
     // Upload HostGator
@@ -369,7 +369,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        tokenInfinito,
+        tokenParaUsar,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('audio/')) {
@@ -377,7 +377,7 @@ export class BotActionsService {
       await this.whatsappService.sendAudioMessageById(
         contact.waId,
         mediaId,
-        tokenInfinito,
+        tokenParaUsar,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('video/')) {
@@ -386,7 +386,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        tokenInfinito,
+        tokenParaUsar,
         phoneNumberId,
       );
     } else {
@@ -395,7 +395,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         caption,
-        tokenInfinito,
+        tokenParaUsar,
         phoneNumberId,
       );
     }
@@ -557,8 +557,8 @@ export class BotActionsService {
     }
 
     // Usamos o token infinito do ambiente!
-    const tokenInfinito = process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenInfinito) {
+   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
+    if (!tokenParaUsar) {
       throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
@@ -566,7 +566,7 @@ export class BotActionsService {
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      tokenInfinito,
+      tokenParaUsar,
       session.phoneNumberId,
     );
 
@@ -621,8 +621,8 @@ export class BotActionsService {
       : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
 
     // Usamos o token infinito do ambiente!
-    const tokenInfinito = process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!tokenInfinito) {
+   const tokenParaUsar = session.accessToken || process.env.WHATSAPP_SYSTEM_TOKEN;
+    if (!tokenParaUsar) {
       throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
@@ -632,7 +632,7 @@ export class BotActionsService {
         templateName,
         language,
         parameters,
-        tokenInfinito,
+        tokenParaUsar,
         session.phoneNumberId,
       );
     } catch (error: any) {
