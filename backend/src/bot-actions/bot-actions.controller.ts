@@ -137,7 +137,7 @@ export class BotActionsController {
   @Post('send')
   async sendFromN8n(
     @Headers('x-api-key') apiKey: string,
-    @Body() body: { phone: string; message: string }
+    @Body() body: { phone: string; message: string; mediaUrl?: string }
   ) {
     // Verifica se o n8n mandou a chave no cabeçalho
     if (!apiKey) {
@@ -145,7 +145,7 @@ export class BotActionsController {
     }
 
     // Chama o serviço que acabamos de criar
-    return this.botActionsService.sendMessageFromApi(apiKey, body.phone, body.message);
+    return this.botActionsService.sendMessageFromApi(apiKey, body.phone, body.message, body.mediaUrl);
   }
 
   // =================================================================

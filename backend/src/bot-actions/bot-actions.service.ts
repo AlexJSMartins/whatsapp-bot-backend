@@ -523,7 +523,7 @@ export class BotActionsService {
   // =================================================================
   // 8. Enviar Mensagem via API (Para o n8n usar)
   // =================================================================
-  async sendMessageFromApi(apiKey: string, phone: string, text: string) {
+  async sendMessageFromApi(apiKey: string, phone: string, text: string, mediaUrl?: string) {
     // 1. Acha o Tenant pela Chave de API
     const tenant = await this.prisma.tenant.findUnique({
       where: { apiKey },
@@ -556,29 +556,56 @@ export class BotActionsService {
     if (!session || !session.accessToken || !session.phoneNumberId) {
       throw new InternalServerErrorException('WhatsApp não configurado para este bot.');
     }
+    
+    let messageType = 'text';
 
-    // 5. Manda a mensagem de fato
-    await this.whatsappService.sendTextMessage(
-      contact.waId,
-      text,
-      session.accessToken,
-      session.phoneNumberId,
-    );
+    // ==============================================================
+    // 5. NOVA LÓGICA: ENVIO HÍBRIDO (MÍDIA OU TEXTO)
+    // ==============================================================
+    if (mediaUrl) {
+      // Verifica pela extensão da URL se é imagem ou documento
+      const isImage = mediaUrl.match(/\.(jpeg|jpg|gif|png)$/i) != null;
+      
+      if (isImage) {
+        messageType = 'image';
+        await this.whatsappService.sendImageMessage(
+          contact.waId, mediaUrl, text, session.accessToken, session.phoneNumberId
+        );
+      } else {
+        messageType = 'document';
+        // Assume que é PDF/Documento. O text vai como nome do arquivo.
+        await this.whatsappService.sendDocumentMessage(
+          contact.waId, mediaUrl, 'Arquivo', session.accessToken, session.phoneNumberId
+        );
+        // Se houver legenda (text), mandamos logo em seguida como uma mensagem separada
+        if (text) {
+          await this.whatsappService.sendTextMessage(
+            contact.waId, text, session.accessToken, session.phoneNumberId
+          );
+        }
+      }
+    } else {
+      // Se não tem mediaUrl, manda só o texto normal
+      await this.whatsappService.sendTextMessage(
+        contact.waId, text, session.accessToken, session.phoneNumberId
+      );
+    }
 
     // 6. Salva no banco para aparecer no painel de chat
     const newMessage = await this.prisma.message.create({
       data: {
-        body: text,
+        body: text || '[Mídia Enviada]',
         role: 'MODEL',
         status: 'sent',
-        type: 'text',
+        type: messageType,
+        mediaUrl: mediaUrl || null,
         contactId: contact.id,
       },
     });
 
     // 7. Atualiza a tela em tempo real
     this.eventsGateway.emitNewMessage(contact.id, contact.tenantId, newMessage);
-    return { success: true, message: 'Mensagem enviada pelo n8n com sucesso!', data: newMessage };
+    return { success: true, message: 'Ação executada pelo n8n com sucesso!', data: newMessage };
   }
 
   // =================================================================
