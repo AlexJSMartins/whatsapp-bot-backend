@@ -7,7 +7,7 @@ import axios from 'axios';
 export class WhatsappAuthService {
   constructor(private whatsappSessionService: WhatsappSessionService) { }
 
-  async handleFacebookCallback(code: string, redirectUriFromFront: string, wabaId?: string, phoneId?: string) {
+  async handleFacebookCallback(code: string, redirectUriFromFront: string, wabaId?: string, phoneId?: string, userId?: string) {
 
     // Helper para tentar trocar o token
     const tryExchangeToken = async (uriToTest: string) => {
@@ -148,11 +148,16 @@ export class WhatsappAuthService {
         messaging_product: 'whatsapp', pin: '123456'
       }, { headers: { Authorization: `Bearer ${accessToken}` }, validateStatus: () => true });
 
+      if (!userId) {
+        throw new Error('ID do usuário é obrigatório para vincular o WhatsApp.');
+      }
+
       const session = await this.whatsappSessionService.upsertSession({
         phoneNumberId: finalPhoneId,
         wabaId: finalWabaId || 'unknown',
         accessToken: accessToken,
-        name: phoneName
+        name: phoneName,
+        userId: userId
       });
 
       // 🔥 NOVO: CHAMA A INSCRIÇÃO AUTOMÁTICA

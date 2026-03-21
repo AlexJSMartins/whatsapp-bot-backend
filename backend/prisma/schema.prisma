@@ -50,6 +50,8 @@ model WhatsappSession {
   verifyToken   String?  @map("verify_token")
   name          String?  
   status        String   @default("CONNECTED") 
+
+  userId        String?  @map("user_id")
   
   tenant        Tenant?
 

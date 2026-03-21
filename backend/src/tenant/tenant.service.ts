@@ -85,27 +85,37 @@ export class TenantService {
   async update(id: string, updateTenantDto: UpdateTenantDto) {
     const { whatsappSessionId, ...data } = updateTenantDto;
 
-    // Se estiver tentando trocar o número do WhatsApp
-    if (whatsappSessionId) {
-       const session = await this.prisma.whatsappSession.findUnique({
-          where: { id: whatsappSessionId }
-       });
-       if (!session) throw new NotFoundException('Nova sessão de WhatsApp não encontrada.');
-       
-       // Verifica duplicidade apenas se o ID for diferente do atual
-       const sessionInUse = await this.prisma.tenant.findFirst({
-          where: { whatsappSessionId, NOT: { id } }
-       });
-       if (sessionInUse) throw new BadRequestException('Este número já pertence a outro Bot.');
+    // Preparamos o objeto de relacionamento do Prisma
+    let whatsappSessionUpdate: any = undefined;
+
+    // CENÁRIO 1: O usuário quer VINCULAR um novo número
+    if (whatsappSessionId !== undefined && whatsappSessionId !== null) {
+      const session = await this.prisma.whatsappSession.findUnique({
+         where: { id: whatsappSessionId }
+      });
+      if (!session) throw new NotFoundException('Nova sessão de WhatsApp não encontrada.');
+      
+      const sessionInUse = await this.prisma.tenant.findFirst({
+         where: { whatsappSessionId, NOT: { id } }
+      });
+      if (sessionInUse) throw new BadRequestException('Este número já pertence a outro Bot.');
+
+      // Diz ao Prisma para conectar este ID
+      whatsappSessionUpdate = { connect: { id: whatsappSessionId } };
+    } 
+    // CENÁRIO 2: O usuário quer DESVINCULAR o número atual (enviou null do Front)
+    else if (whatsappSessionId === null) {
+      // Diz ao Prisma para remover qualquer conexão existente
+      whatsappSessionUpdate = { disconnect: true };
     }
 
     return this.prisma.tenant.update({
       where: { id },
       data: {
         ...data,
-        // Só atualiza a conexão se o ID for enviado
-        ...(whatsappSessionId && {
-            whatsappSession: { connect: { id: whatsappSessionId } }
+        // Aplica a regra de conexão/desconexão apenas se o usuário tiver alterado o campo
+        ...(whatsappSessionUpdate !== undefined && {
+          whatsappSession: whatsappSessionUpdate
         })
       },
       include: { whatsappSession: true }

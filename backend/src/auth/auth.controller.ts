@@ -72,7 +72,8 @@ export class AuthController {
         body.code,
         body.redirect_uri, // ⚠️ Frontend manda com underline
         body.waba_id,      // ⚠️ Repassa o ID da WABA
-        body.phone_id      // ⚠️ Repassa o ID do Telefone
+        body.phone_id,     // ⚠️ Repassa o ID do Telefone
+        req.user?.sub || req.user?.id || req.user?.userId // 🔒 E O ID DO USUÁRIO LOGADO
     );
   }
 }
