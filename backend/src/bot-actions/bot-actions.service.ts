@@ -27,6 +27,18 @@ export class BotActionsService {
     private eventsGateway: EventsGateway,
   ) { }
 
+  // =================================================================
+  // GETTER DO TOKEN DO SISTEMA
+  // =================================================================
+  private get systemToken(): string {
+    const token = process.env.WHATSAPP_SYSTEM_TOKEN;
+    if (!token) {
+      this.logger.error('WHATSAPP_SYSTEM_TOKEN não encontrado no arquivo .env');
+      throw new InternalServerErrorException('Erro de configuração do WhatsApp no servidor.');
+    }
+    return token;
+  }
+
   // Método auxiliar para verificar saúde do Tenant
   private checkTenantStatusOrFail(tenant: any) {
     const validStatuses = ['ACTIVE', 'TRIAL'];
@@ -151,13 +163,14 @@ export class BotActionsService {
     });
 
     const session = contact?.tenant?.whatsappSession;
+    
 
-    if (session?.accessToken && session?.phoneNumberId) {
+   if (this.systemToken && session?.phoneNumberId) { 
       unreadMessages.forEach(msg => {
         if (msg.wamid) {
           this.whatsappService.markMessageAsRead(
             msg.wamid,
-            session.accessToken,
+            this.systemToken, 
             session.phoneNumberId
           ).catch(e => console.error("Erro ao marcar lido na Meta:", e.message));
         }
@@ -204,19 +217,17 @@ export class BotActionsService {
 
     // REGRA DA JANELA DE 24H
     await this.validate24hWindowOrFail(contact);
-
-    // Usamos o token infinito do ambiente!
-    const tokenInfinito = process.env.WHATSAPP_SYSTEM_TOKEN;
+    
 
     // Condição de segurança extra: se por algum motivo o token infinito não estiver configurado, lançamos um erro claro (isso evita que o sistema tente enviar mensagens sem token e falhe silenciosamente)
-    if (!tokenInfinito) {
+    if (!this.systemToken) {
       throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
     }
 
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      tokenInfinito,
+      this.systemToken,
       session.phoneNumberId,
     );
 
@@ -284,13 +295,15 @@ export class BotActionsService {
           },
         ];
 
+    
+
     try {
       await this.whatsappService.sendTemplateMessageDynamic(
         contact.waId,
         data.templateName,
         data.language,
         parameters,
-        session.accessToken,
+        this.systemToken,
         session.phoneNumberId,
       );
     } catch (error: any) {
@@ -335,7 +348,7 @@ export class BotActionsService {
     // REGRA DA JANELA DE 24H
     await this.validate24hWindowOrFail(contact);
 
-    const tenantAccessToken = session.accessToken;
+   
     const phoneNumberId = session.phoneNumberId;
 
     //console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
@@ -343,7 +356,7 @@ export class BotActionsService {
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
-      tenantAccessToken,
+      this.systemToken,
     );
 
     //console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
@@ -367,7 +380,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        tenantAccessToken,
+        this.systemToken,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('audio/')) {
@@ -375,7 +388,7 @@ export class BotActionsService {
       await this.whatsappService.sendAudioMessageById(
         contact.waId,
         mediaId,
-        tenantAccessToken,
+        this.systemToken,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('video/')) {
@@ -384,7 +397,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        tenantAccessToken,
+        this.systemToken,
         phoneNumberId,
       );
     } else {
@@ -393,7 +406,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         caption,
-        tenantAccessToken,
+        this.systemToken,
         phoneNumberId,
       );
     }
@@ -511,7 +524,7 @@ export class BotActionsService {
 
     const session = contact.tenant.whatsappSession;
 
-    if (!session || !session.accessToken || !session.phoneNumberId) {
+    if (!session || !session.phoneNumberId) {
       throw new InternalServerErrorException(
         `Bot "${contact.tenant.name}" não tem uma conexão de WhatsApp válida configurada.`,
       );
@@ -553,15 +566,18 @@ export class BotActionsService {
     await this.validate24hWindowOrFail(contact);
 
     const session = tenant.whatsappSession;
-    if (!session || !session.accessToken || !session.phoneNumberId) {
+    if (!session || !session.phoneNumberId) {
       throw new InternalServerErrorException('WhatsApp não configurado para este bot.');
     }
     
     let messageType = 'text';
 
     // ==============================================================
-    // 5. NOVA LÓGICA: ENVIO HÍBRIDO (MÍDIA OU TEXTO)
+    // 5.LÓGICA: ENVIO HÍBRIDO (MÍDIA OU TEXTO)
     // ==============================================================
+    
+    
+
     if (mediaUrl) {
       // Verifica pela extensão da URL se é imagem ou documento
       const isImage = mediaUrl.match(/\.(jpeg|jpg|gif|png)$/i) != null;
@@ -569,25 +585,25 @@ export class BotActionsService {
       if (isImage) {
         messageType = 'image';
         await this.whatsappService.sendImageMessage(
-          contact.waId, mediaUrl, text, session.accessToken, session.phoneNumberId
+          contact.waId, mediaUrl, text, this.systemToken, session.phoneNumberId
         );
       } else {
         messageType = 'document';
         // Assume que é PDF/Documento. O text vai como nome do arquivo.
         await this.whatsappService.sendDocumentMessage(
-          contact.waId, mediaUrl, 'Arquivo', session.accessToken, session.phoneNumberId
+          contact.waId, mediaUrl, 'Arquivo', this.systemToken, session.phoneNumberId
         );
         // Se houver legenda (text), mandamos logo em seguida como uma mensagem separada
         if (text) {
           await this.whatsappService.sendTextMessage(
-            contact.waId, text, session.accessToken, session.phoneNumberId
+            contact.waId, text, this.systemToken, session.phoneNumberId
           );
         }
       }
     } else {
       // Se não tem mediaUrl, manda só o texto normal
       await this.whatsappService.sendTextMessage(
-        contact.waId, text, session.accessToken, session.phoneNumberId
+        contact.waId, text, this.systemToken, session.phoneNumberId
       );
     }
 
@@ -633,7 +649,7 @@ export class BotActionsService {
     if (!contact) throw new NotFoundException('Contato não encontrado para este telefone.');
 
     const session = tenant.whatsappSession;
-    if (!session || !session.accessToken || !session.phoneNumberId) {
+    if (!session || !session.phoneNumberId) {
       throw new InternalServerErrorException('WhatsApp não configurado.');
     }
 
@@ -642,13 +658,16 @@ export class BotActionsService {
       ? variables.map((v) => ({ type: 'text', text: v }))
       : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
 
+    
+    
+
     try {
       await this.whatsappService.sendTemplateMessageDynamic(
         contact.waId,
         templateName,
         language,
         parameters,
-        session.accessToken,
+        this.systemToken,
         session.phoneNumberId,
       );
     } catch (error: any) {
