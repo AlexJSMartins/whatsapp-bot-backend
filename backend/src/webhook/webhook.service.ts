@@ -127,11 +127,14 @@ export class WebhookService {
 
       const tenantData = session.tenant;
 
+      // Puxa o token permanente do arquivo .env
+      const systemToken = process.env.WHATSAPP_SYSTEM_TOKEN as string;
+
       // Injeta os tokens da sessão no objeto do tenant para compatibilidade
       const tenantConfig: TenantConfig = {
         ...tenantData,
         phoneNumberId: session.phoneNumberId,
-        metaAccessToken: session.accessToken,
+        metaAccessToken: systemToken, // Usa o token do sistema para chamadas de mídia
         metaVerifyToken: session.verifyToken ?? undefined
       };
 
