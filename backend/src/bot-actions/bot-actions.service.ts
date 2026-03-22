@@ -28,15 +28,24 @@ export class BotActionsService {
   ) { }
 
   // =================================================================
-  // GETTER DO TOKEN DO SISTEMA
+  // GETTER HÍBRIDO DE TOKEN (USUÁRIO -> FALLBACK SISTEMA)
   // =================================================================
-  private get systemToken(): string {
-    const token = process.env.WHATSAPP_SYSTEM_TOKEN;
-    if (!token) {
-      this.logger.error('WHATSAPP_SYSTEM_TOKEN não encontrado no arquivo .env');
-      throw new InternalServerErrorException('Erro de configuração do WhatsApp no servidor.');
+  private getTokenToUse(sessionToken?: string | null): string {
+    // 1. Tenta usar o token do usuário primeiro
+    if (sessionToken) {
+      return sessionToken;
     }
-    return token;
+
+    // 2. Se não tiver token do usuário, tenta o fallback do sistema
+    const systemToken = process.env.WHATSAPP_SYSTEM_TOKEN;
+    if (systemToken) {
+      this.logger.warn('Aviso: Usando WHATSAPP_SYSTEM_TOKEN como fallback.');
+      return systemToken;
+    }
+
+    // 3. Se nenhum dos dois existir, lança erro
+    this.logger.error('Nenhum token válido encontrado (nem do usuário, nem do sistema).');
+    throw new InternalServerErrorException('Erro de configuração de token do WhatsApp.');
   }
 
   // Método auxiliar para verificar saúde do Tenant
@@ -165,12 +174,13 @@ export class BotActionsService {
     const session = contact?.tenant?.whatsappSession;
     
 
-   if (this.systemToken && session?.phoneNumberId) { 
+   if ( session && session.phoneNumberId) { 
+      const token = this.getTokenToUse(session.accessToken);
       unreadMessages.forEach(msg => {
         if (msg.wamid) {
           this.whatsappService.markMessageAsRead(
             msg.wamid,
-            this.systemToken, 
+            token, 
             session.phoneNumberId
           ).catch(e => console.error("Erro ao marcar lido na Meta:", e.message));
         }
@@ -210,7 +220,7 @@ export class BotActionsService {
     sendMessageDto: SendMessageDto,
   ) {
     const { text } = sendMessageDto;
-    const { contact, session } = await this.findContactAndSession(contactId);
+    const { contact, session, token } = await this.findContactAndSession(contactId);
 
     // TRAVA DE PAGAMENTO DO TENANT 
     this.checkTenantStatusOrFail(contact.tenant);
@@ -219,15 +229,10 @@ export class BotActionsService {
     await this.validate24hWindowOrFail(contact);
     
 
-    // Condição de segurança extra: se por algum motivo o token infinito não estiver configurado, lançamos um erro claro (isso evita que o sistema tente enviar mensagens sem token e falhe silenciosamente)
-    if (!this.systemToken) {
-      throw new InternalServerErrorException('WHATSAPP_SYSTEM_TOKEN não configurado no .env');
-    }
-
     await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
-      this.systemToken,
+      token, // Usa o token híbrido (usuário ou sistema)
       session.phoneNumberId,
     );
 
@@ -255,14 +260,10 @@ export class BotActionsService {
       variables?: string[];
     },
   ) {
-    const contact = await this.prisma.contact.findUnique({
-      where: { id: contactId },
-      include: {
-        tenant: {
-          include: { whatsappSession: true },
-        },
-      },
-    });
+      
+
+    // 1. Usa o helper para pegar TUDO de uma vez (Contato, Sessão e Token)
+    const { contact, session, token } = await this.findContactAndSession(contactId);
 
     if (!contact) {
       throw new NotFoundException('Contato não encontrado');
@@ -274,7 +275,6 @@ export class BotActionsService {
       );
     }
 
-    const session = contact.tenant?.whatsappSession;
 
     if (!session?.accessToken || !session?.phoneNumberId) {
       throw new InternalServerErrorException(
@@ -303,7 +303,7 @@ export class BotActionsService {
         data.templateName,
         data.language,
         parameters,
-        this.systemToken,
+        token, // Usa o token híbrido (usuário ou sistema)
         session.phoneNumberId,
       );
     } catch (error: any) {
@@ -340,7 +340,7 @@ export class BotActionsService {
       throw new BadRequestException('Arquivo não enviado.');
     }
 
-    const { contact, session } = await this.findContactAndSession(contactId);
+    const { contact, session, token } = await this.findContactAndSession(contactId);
 
     // TRAVA DE PAGAMENTO DO TENANT
     this.checkTenantStatusOrFail(contact.tenant);
@@ -356,7 +356,7 @@ export class BotActionsService {
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
-      this.systemToken,
+      token, // Usa o token híbrido (usuário ou sistema)
     );
 
     //console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
@@ -380,7 +380,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        this.systemToken,
+        token,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('audio/')) {
@@ -388,7 +388,7 @@ export class BotActionsService {
       await this.whatsappService.sendAudioMessageById(
         contact.waId,
         mediaId,
-        this.systemToken,
+        token,
         phoneNumberId,
       );
     } else if (file.mimetype.startsWith('video/')) {
@@ -397,7 +397,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         '',
-        this.systemToken,
+        token,
         phoneNumberId,
       );
     } else {
@@ -406,7 +406,7 @@ export class BotActionsService {
         contact.waId,
         mediaId,
         caption,
-        this.systemToken,
+        token,
         phoneNumberId,
       );
     }
@@ -523,90 +523,73 @@ export class BotActionsService {
     }
 
     const session = contact.tenant.whatsappSession;
-
     if (!session || !session.phoneNumberId) {
-      throw new InternalServerErrorException(
-        `Bot "${contact.tenant.name}" não tem uma conexão de WhatsApp válida configurada.`,
-      );
+      throw new InternalServerErrorException(`Bot "${contact.tenant.name}" não tem conexão válida.`);
     }
 
-    return { contact, session };
+    // GERA O TOKEN AQUI UMA ÚNICA VEZ!
+    const token = this.getTokenToUse(session.accessToken);
+
+    return { contact, session, token };
   }
 
-  // =================================================================
-  // 8. Enviar Mensagem via API (Para o n8n usar)
-  // =================================================================
-  async sendMessageFromApi(apiKey: string, phone: string, text: string, mediaUrl?: string) {
-    // 1. Acha o Tenant pela Chave de API
+  // 3. Novo Helper para ações do n8n (API)
+  private async findApiContext(apiKey: string, phone: string) {
     const tenant = await this.prisma.tenant.findUnique({
-      where: { apiKey },
-      include: { whatsappSession: true }
+      where: { apiKey }, include: { whatsappSession: true }
     });
-
-    if (!tenant) {
-      throw new BadRequestException('Chave de API inválida.');
-    }
-
-    // 2. Trava de Pagamento
+    if (!tenant) throw new BadRequestException('Chave de API inválida.');
     this.checkTenantStatusOrFail(tenant);
 
-    // 3. Acha o Contato usando o telefone (waId) e o tenantId
     const contact = await this.prisma.contact.findFirst({
-      where: {
-        tenantId: tenant.id,
-        waId: phone
-      }
+      where: { tenantId: tenant.id, waId: phone }
     });
-
-    if (!contact) {
-      throw new NotFoundException('Contato não encontrado para este telefone.');
-    }
-
-    // 4. Valida a janela de 24h
+    if (!contact) throw new NotFoundException('Contato não encontrado para este telefone.');
     await this.validate24hWindowOrFail(contact);
 
     const session = tenant.whatsappSession;
     if (!session || !session.phoneNumberId) {
       throw new InternalServerErrorException('WhatsApp não configurado para este bot.');
     }
+
+    // GERA O TOKEN AQUI UMA ÚNICA VEZ!
+    const token = this.getTokenToUse(session.accessToken);
+
+    return { tenant, contact, session, token };
+  }
+  // =================================================================
+  // 8. Enviar Mensagem via API (Para o n8n usar)
+  // =================================================================
+  async sendMessageFromApi(apiKey: string, phone: string, text: string, mediaUrl?: string) {
+    // 1. O Novo Helper resolve TODAS as validações, buscas e o token em uma linha!
+    const { contact, session, token } = await this.findApiContext(apiKey, phone);
     
     let messageType = 'text';
 
-    // ==============================================================
-    // 5.LÓGICA: ENVIO HÍBRIDO (MÍDIA OU TEXTO)
-    // ==============================================================
-    
-    
-
     if (mediaUrl) {
-      // Verifica pela extensão da URL se é imagem ou documento
       const isImage = mediaUrl.match(/\.(jpeg|jpg|gif|png)$/i) != null;
-      
       if (isImage) {
         messageType = 'image';
         await this.whatsappService.sendImageMessage(
-          contact.waId, mediaUrl, text, this.systemToken, session.phoneNumberId
+          contact.waId, mediaUrl, text, token, session.phoneNumberId
         );
       } else {
         messageType = 'document';
-        // Assume que é PDF/Documento. O text vai como nome do arquivo.
         await this.whatsappService.sendDocumentMessage(
-          contact.waId, mediaUrl, 'Arquivo', this.systemToken, session.phoneNumberId
+          contact.waId, mediaUrl, 'Arquivo', token, session.phoneNumberId
         );
-        // Se houver legenda (text), mandamos logo em seguida como uma mensagem separada
         if (text) {
           await this.whatsappService.sendTextMessage(
-            contact.waId, text, this.systemToken, session.phoneNumberId
+            contact.waId, text, token, session.phoneNumberId
           );
         }
       }
     } else {
-      // Se não tem mediaUrl, manda só o texto normal
       await this.whatsappService.sendTextMessage(
-        contact.waId, text, this.systemToken, session.phoneNumberId
+        contact.waId, text, token, session.phoneNumberId
       );
     }
-
+  
     // 6. Salva no banco para aparecer no painel de chat
     const newMessage = await this.prisma.message.create({
       data: {
@@ -634,24 +617,8 @@ export class BotActionsService {
     language: string,
     variables: string[]
   ) {
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { apiKey },
-      include: { whatsappSession: true }
-    });
-
-    if (!tenant) throw new BadRequestException('Chave de API inválida.');
-    this.checkTenantStatusOrFail(tenant); // Trava de pagamento mantida!
-
-    const contact = await this.prisma.contact.findFirst({
-      where: { tenantId: tenant.id, waId: phone }
-    });
-
-    if (!contact) throw new NotFoundException('Contato não encontrado para este telefone.');
-
-    const session = tenant.whatsappSession;
-    if (!session || !session.phoneNumberId) {
-      throw new InternalServerErrorException('WhatsApp não configurado.');
-    }
+    // 1. Usa o Helper para validar a chave, achar o cliente e pegar o Token!
+    const { contact, session, token } = await this.findApiContext(apiKey, phone);
 
     // Monta as variáveis (ex: {{1}} vira o Nome, {{2}} vira a Hora)
     const parameters: { type: "text"; text: string }[] = variables && variables.length > 0
@@ -659,15 +626,13 @@ export class BotActionsService {
       : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
 
     
-    
-
     try {
       await this.whatsappService.sendTemplateMessageDynamic(
         contact.waId,
         templateName,
         language,
         parameters,
-        this.systemToken,
+        token, // Usa o token híbrido (usuário ou sistema)
         session.phoneNumberId,
       );
     } catch (error: any) {
