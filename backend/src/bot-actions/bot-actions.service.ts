@@ -246,7 +246,7 @@ export class BotActionsService {
       },
     });
 
-    this.eventsGateway.emitNewMessage(contactId, contact.tenantId, newMessage);
+    this.eventsGateway.emitNewMessage( contact.tenantId, contactId, newMessage);
     return newMessage;
   }
 
@@ -326,7 +326,7 @@ export class BotActionsService {
       },
     });
 
-    this.eventsGateway.emitNewMessage(contactId, contact.tenantId, message);
+    this.eventsGateway.emitNewMessage( contact.tenantId, contactId, message);
     return message;
   }
 
@@ -423,7 +423,7 @@ export class BotActionsService {
       },
     });
 
-    this.eventsGateway.emitNewMessage(contactId, contact.tenantId, newMessage);
+    this.eventsGateway.emitNewMessage( contact.tenantId, contactId, newMessage);
     return newMessage;
   }
 
@@ -603,7 +603,7 @@ export class BotActionsService {
     });
 
     // 7. Atualiza a tela em tempo real
-    this.eventsGateway.emitNewMessage(contact.id, contact.tenantId, newMessage);
+    this.eventsGateway.emitNewMessage( contact.tenantId, contact.id, newMessage);
     return { success: true, message: 'Ação executada pelo n8n com sucesso!', data: newMessage };
   }
 
@@ -653,7 +653,7 @@ export class BotActionsService {
       },
     });
 
-    this.eventsGateway.emitNewMessage(contact.id, contact.tenantId, message);
+    this.eventsGateway.emitNewMessage( contact.tenantId, contact.id, message);
     return { success: true, message: 'Template enviado com sucesso!', data: message };
   }
 }
