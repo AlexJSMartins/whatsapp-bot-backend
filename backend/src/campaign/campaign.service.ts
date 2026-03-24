@@ -141,7 +141,7 @@ contacts: any[], phoneId: string, token: string, template: any, textBody: string
           token,
           phoneId,
           templateName: template?.name,
-          bodyForHistory: template ? `[Template: ${template.name}]` : textBody,
+          bodyForHistory: template ? `[Modelo: ${template.name}]\n\n${textBody}` : textBody, // Salva o texto puro ou, se for template, salva com uma indicação do modelo usado
           mediaUrl: publicUrl,
           messageType: template ? 'template' : (customButtons.length > 0 ? 'interactive' : (mediaType ? mediaType.toLowerCase() : 'text')),
           headerText: headerText || undefined,
