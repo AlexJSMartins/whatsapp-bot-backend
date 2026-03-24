@@ -9,6 +9,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
 import { CampaignProcessor } from './campaign.processor';
 import { CampaignGateway } from './campaign.gateway';
+import { EventsModule } from 'src/events/events.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { CampaignGateway } from './campaign.gateway';
     }),
     HttpModule,
     ConfigModule, 
+    EventsModule, 
   ],
   controllers: [CampaignController],
   providers: [
