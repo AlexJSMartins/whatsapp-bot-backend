@@ -299,30 +299,65 @@ export class TemplatesService {
     return examples[format] || examples.IMAGE;
   }
 
-  // ======================================================
-  // SYNC MANUAL (OPCIONAL)
+ 
+ // ======================================================
+  // SYNC MANUAL PARA BUSCAR DA API STATUS ATUAL DO TEMPLATE
   // ======================================================
   async syncStatusFromMeta(tenantId: string, templateId: string) {
+    // 1. Busca o template e os dados de conexão do Tenant
     const template = await this.prisma.messageTemplate.findFirst({
       where: { id: templateId, tenantId },
+      include: { tenant: { include: { whatsappSession: true } } },
     });
 
     if (!template?.wabaTemplateId) {
       throw new Error('Template ainda não foi enviado para a Meta.');
     }
 
-    // MOCK: Em produção, faça um GET na API da Meta
-    const metaResponse = {
-      status: 'APPROVED',
-      rejection_reason: null,
-    };
+    const session = template.tenant?.whatsappSession;
+    if (!session || !session.accessToken) {
+      throw new ForbiddenException('Tenant sem WhatsApp conectado.');
+    }
 
-    return this.prisma.messageTemplate.update({
-      where: { id: templateId },
-      data: {
-        status: metaResponse.status as TemplateStatus,
-        rejectionReason: metaResponse.rejection_reason,
-      },
-    });
+    // 2. Monta a URL de consulta da Meta buscando pelo NOME do template
+    const url = `https://graph.facebook.com/${this.META_API_VERSION}/${session.wabaId}/message_templates?name=${template.name}`;
+
+    try {
+      // 3. Faz o GET real na API da Meta
+      const { data } = await firstValueFrom(
+        this.httpService.get(url, {
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        }),
+      );
+
+      // 4. A Meta retorna um array. Vamos achar o exato pelo idioma que cadastramos
+      const metaTemplate = data.data.find(
+        (t: any) => t.language === template.language
+      );
+
+      if (!metaTemplate) {
+        throw new NotFoundException('Template não encontrado na Meta.');
+      }
+
+      // 5. Traduz o status da Meta para o seu Enum interno
+      let newStatus: TemplateStatus = TemplateStatus.PENDING; 
+      if (metaTemplate.status === 'APPROVED') newStatus = TemplateStatus.APPROVED;
+      if (metaTemplate.status === 'REJECTED') newStatus = TemplateStatus.REJECTED;
+      if (metaTemplate.status === 'PAUSED') newStatus = TemplateStatus.PAUSED;
+      if (metaTemplate.status === 'DISABLED') newStatus = TemplateStatus.DISABLED;
+
+      // 6. Atualiza o banco de dados com a VERDADE
+      return await this.prisma.messageTemplate.update({
+        where: { id: templateId },
+        data: {
+          status: newStatus,
+          rejectionReason: metaTemplate.reason || null,
+        },
+      });
+
+    } catch (error: any) {
+      this.logger.error('Erro ao buscar status do template na Meta', error.response?.data || error.message);
+      throw new BadRequestException('Não foi possível sincronizar o status com a Meta.');
+    }
   }
 }

@@ -5,7 +5,7 @@ import { GeminiService } from 'src/utils/gemini/gemini.service';
 import { StorageService } from 'src/utils/storage/storage.service';
 import { WhatsappService } from 'src/utils/whatsapp/whatsapp.service';
 import { MessagePart } from 'src/utils/bot.types';
-import { Contact, Message, Tenant } from '@prisma/client';
+import { Contact, Message, Tenant, TemplateStatus } from '@prisma/client';
 import { Content } from '@google/generative-ai';
 import { EventsGateway } from 'src/events/events.gateway';
 import { NotificationService } from 'src/notification/notification.service';
@@ -269,24 +269,36 @@ export class WebhookService {
     );
   }
 
-  // --- NOVO: ATUALIZA STATUS DO TEMPLATE ---
+  // --- ATUALIZA STATUS DO TEMPLATE E EMITE WEBSOCKET ---
   private async handleTemplateUpdate(data: any) {
     const { message_template_id, status, rejection_reason } = data;
     this.logger.log(`Template ${message_template_id} mudou para ${status}`);
 
-    let newStatus = 'DRAFT';
-    if (status === 'APPROVED') newStatus = 'APPROVED';
-    if (status === 'REJECTED') newStatus = 'REJECTED';
-    if (status === 'PAUSED') newStatus = 'PAUSED';
-    if (status === 'PENDING') newStatus = 'PENDING';
+    // Use o Enum do Prisma diretamente
+    let newStatus: TemplateStatus = TemplateStatus.DRAFT;
+    if (status === 'APPROVED') newStatus = TemplateStatus.APPROVED;
+    if (status === 'REJECTED') newStatus = TemplateStatus.REJECTED;
+    if (status === 'PAUSED') newStatus = TemplateStatus.PAUSED;
+    if (status === 'PENDING') newStatus = TemplateStatus.PENDING;
 
-    await this.prisma.messageTemplate.updateMany({
-      where: { wabaTemplateId: message_template_id.toString() },
-      data: {
-        status: newStatus as any,
-        rejectionReason: rejection_reason || null
-      }
+    // 1. Busca quais templates no banco têm esse ID da Meta
+    const templatesToUpdate = await this.prisma.messageTemplate.findMany({
+      where: { wabaTemplateId: message_template_id.toString() }
     });
+
+    for (const template of templatesToUpdate) {
+      // 2. Atualiza o status no banco
+      const updatedTemplate = await this.prisma.messageTemplate.update({
+        where: { id: template.id },
+        data: {
+          status: newStatus, // <--- Agora sem o "as any"
+          rejectionReason: rejection_reason || null
+        }
+      });
+
+      // 3. EMITE O AVISO PARA O FRONTEND VIA WEBSOCKET
+      this.eventsGateway.emitTemplateUpdate(template.tenantId, updatedTemplate);
+    }
   }
 
   // =================================================================
@@ -665,18 +677,18 @@ export class WebhookService {
     });
 
 
-   const contact = await this.prisma.contact.findUnique({
-  where: { id: contactId },
-  select: { tenantId: true }
-});
+    const contact = await this.prisma.contact.findUnique({
+      where: { id: contactId },
+      select: { tenantId: true }
+    });
 
-if (contact) {
-  this.eventsGateway.emitContactUpdate({
-    id: contactId,
-    tenantId: contact.tenantId,
-    lastMessageAt: new Date(),
-  });
-}
+    if (contact) {
+      this.eventsGateway.emitContactUpdate({
+        id: contactId,
+        tenantId: contact.tenantId,
+        lastMessageAt: new Date(),
+      });
+    }
 
 
 

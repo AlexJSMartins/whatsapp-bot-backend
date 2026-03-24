@@ -86,4 +86,11 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   this.server.to(contact.tenantId).emit('contact:update', contact);
 }
+
+// Método para emitir a atualização de status de um template para o painel
+  emitTemplateUpdate(tenantId: string, template: any) {
+    if (!tenantId) return;
+    this.server.to(tenantId).emit('template:update', template);
+  }
+  
 }
