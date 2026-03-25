@@ -228,26 +228,19 @@ export class BotActionsService {
     // REGRA DA JANELA DE 24H
     await this.validate24hWindowOrFail(contact);
     
-
-    await this.whatsappService.sendTextMessage(
+    // 1. Captura a resposta da Meta (que contém o ID)
+    const metaResponse = await this.whatsappService.sendTextMessage(
       contact.waId,
       text,
       token, // Usa o token híbrido (usuário ou sistema)
       session.phoneNumberId,
     );
 
-    const newMessage = await this.prisma.message.create({
-      data: {
-        body: sendMessageDto.text,
-        role: 'MODEL',
-        status: 'sent',
-        type: 'text',
-        contactId: contactId,
-      },
+    // 2. Usa a função auxiliar para salvar com o WAMID e emitir o Socket
+    return this.saveAndEmitMessage(contactId, contact.tenantId, metaResponse, {
+      body: sendMessageDto.text,
+      type: 'text',
     });
-
-    this.eventsGateway.emitNewMessage( contact.tenantId, contactId, newMessage);
-    return newMessage;
   }
 
   // 4. Enviar Template (CORRIGIDO)
@@ -260,8 +253,6 @@ export class BotActionsService {
       variables?: string[];
     },
   ) {
-      
-
     // 1. Usa o helper para pegar TUDO de uma vez (Contato, Sessão e Token)
     const { contact, session, token } = await this.findContactAndSession(contactId);
 
@@ -275,7 +266,6 @@ export class BotActionsService {
       );
     }
 
-
     if (!session?.accessToken || !session?.phoneNumberId) {
       throw new InternalServerErrorException(
         'Sessão do WhatsApp inválida',
@@ -283,7 +273,6 @@ export class BotActionsService {
     }
     // TRAVA DE PAGAMENTO
     this.checkTenantStatusOrFail(contact.tenant);
-
 
     const parameters: { type: "text"; text: string }[] =
       data.variables && data.variables.length > 0
@@ -295,10 +284,10 @@ export class BotActionsService {
           },
         ];
 
-    
-
+    let metaResponse;
     try {
-      await this.whatsappService.sendTemplateMessageDynamic(
+      // 2. Captura a resposta da Meta (que contém o ID do template enviado)
+      metaResponse = await this.whatsappService.sendTemplateMessageDynamic(
         contact.waId,
         data.templateName,
         data.language,
@@ -314,21 +303,15 @@ export class BotActionsService {
       throw new BadRequestException(error.message);
     }
 
-    const message = await this.prisma.message.create({
-      data: {
-        contactId,
-        role: 'MODEL',
-        body: `[Template: ${data.templateName}]`,
-        type: 'template',
-        status: 'sent',
-        templateName: data.templateName,
-        isTemplate: true,
-      },
+    // 3. Usa a função auxiliar para salvar com o WAMID e emitir o Socket
+    return this.saveAndEmitMessage(contactId, contact.tenantId, metaResponse, {
+      body: `[Template: ${data.templateName}]`,
+      type: 'template',
+      templateName: data.templateName,
+      isTemplate: true,
     });
-
-    this.eventsGateway.emitNewMessage( contact.tenantId, contactId, message);
-    return message;
   }
+
 
   // 5. Enviar Mídia
   async sendMediaFromHuman(
@@ -348,24 +331,19 @@ export class BotActionsService {
     // REGRA DA JANELA DE 24H
     await this.validate24hWindowOrFail(contact);
 
-   
     const phoneNumberId = session.phoneNumberId;
 
-    //console.log(`[Meta Upload] Iniciando upload para Meta... (Contato: ${contactId})`);
-
+    // 1. Faz o upload para a Meta e pega o Media ID
     const mediaId = await this.whatsappService.uploadMediaToMeta(
       file,
       phoneNumberId,
-      token, // Usa o token híbrido (usuário ou sistema)
+      token, 
     );
 
-    //console.log(`[Meta Upload] Upload concluído. Media ID: ${mediaId}`);
-
-    // Upload HostGator
+    // 2. Upload HostGator para salvar no histórico
     let publicUrlForHistory: string;
     try {
       publicUrlForHistory = await this.storageService.uploadFileToHostGator(file);
-      //console.log(`[Histórico] Upload para HostGator concluído: ${publicUrlForHistory}`);
     } catch (storageError) {
       console.error(`[Histórico] Falha no upload para HostGator:`, storageError);
       publicUrlForHistory = '';
@@ -373,10 +351,14 @@ export class BotActionsService {
 
     let messageType: MessagePart['type'] = 'document';
     const caption = file.originalname;
+    
+    //  Criamos a variável para guardar a resposta
+    let metaResponse;
 
+    // 3. Dispara para a Meta e salva o recibo (metaResponse)
     if (file.mimetype.startsWith('image/')) {
       messageType = 'image';
-      await this.whatsappService.sendImageMessageById(
+      metaResponse = await this.whatsappService.sendImageMessageById(
         contact.waId,
         mediaId,
         '',
@@ -385,7 +367,7 @@ export class BotActionsService {
       );
     } else if (file.mimetype.startsWith('audio/')) {
       messageType = 'audio';
-      await this.whatsappService.sendAudioMessageById(
+      metaResponse = await this.whatsappService.sendAudioMessageById(
         contact.waId,
         mediaId,
         token,
@@ -393,7 +375,7 @@ export class BotActionsService {
       );
     } else if (file.mimetype.startsWith('video/')) {
       messageType = 'video';
-      await this.whatsappService.sendVideoMessageById(
+      metaResponse = await this.whatsappService.sendVideoMessageById(
         contact.waId,
         mediaId,
         '',
@@ -402,7 +384,7 @@ export class BotActionsService {
       );
     } else {
       messageType = 'document';
-      await this.whatsappService.sendDocumentMessageById(
+      metaResponse = await this.whatsappService.sendDocumentMessageById(
         contact.waId,
         mediaId,
         caption,
@@ -411,20 +393,13 @@ export class BotActionsService {
       );
     }
 
-    const newMessage = await this.prisma.message.create({
-      data: {
-        body: caption,
-        role: 'MODEL',
-        status: 'sent',
-        type: messageType,
-        mediaUrl: publicUrlForHistory || publicUrl,
-        mimeType: file.mimetype,
-        contactId: contactId,
-      },
+    // 4. Usa a função auxiliar para salvar com o WAMID e emitir o Socket
+    return this.saveAndEmitMessage(contactId, contact.tenantId, metaResponse, {
+      body: caption,
+      type: messageType,
+      mediaUrl: publicUrlForHistory || publicUrl,
+      mimeType: file.mimetype,
     });
-
-    this.eventsGateway.emitNewMessage( contact.tenantId, contactId, newMessage);
-    return newMessage;
   }
 
   // 6. Alterar Status do Bot
@@ -565,45 +540,41 @@ export class BotActionsService {
     const { contact, session, token } = await this.findApiContext(apiKey, phone);
     
     let messageType = 'text';
+    let metaResponse; // 🌟 AQUI: Preparando para capturar a resposta
 
     if (mediaUrl) {
       const isImage = mediaUrl.match(/\.(jpeg|jpg|gif|png)$/i) != null;
       if (isImage) {
         messageType = 'image';
-        await this.whatsappService.sendImageMessage(
+        metaResponse = await this.whatsappService.sendImageMessage(
           contact.waId, mediaUrl, text, token, session.phoneNumberId
         );
       } else {
         messageType = 'document';
-        await this.whatsappService.sendDocumentMessage(
+        metaResponse = await this.whatsappService.sendDocumentMessage(
           contact.waId, mediaUrl, 'Arquivo', token, session.phoneNumberId
         );
         if (text) {
-          await this.whatsappService.sendTextMessage(
+          // Se tiver texto com o documento, ele manda o texto logo em seguida
+          // Vamos capturar o wamid do texto para rastrear a leitura
+          metaResponse = await this.whatsappService.sendTextMessage(
             contact.waId, text, token, session.phoneNumberId
           );
         }
       }
     } else {
-      await this.whatsappService.sendTextMessage(
+      metaResponse = await this.whatsappService.sendTextMessage(
         contact.waId, text, token, session.phoneNumberId
       );
     }
   
-    // 6. Salva no banco para aparecer no painel de chat
-    const newMessage = await this.prisma.message.create({
-      data: {
-        body: text || '[Mídia Enviada]',
-        role: 'MODEL',
-        status: 'sent',
-        type: messageType,
-        mediaUrl: mediaUrl || null,
-        contactId: contact.id,
-      },
+    // 2. Usa a função auxiliar para salvar com o WAMID e emitir o Socket
+    const newMessage = await this.saveAndEmitMessage(contact.id, contact.tenantId, metaResponse, {
+      body: text || '[Mídia Enviada]',
+      type: messageType,
+      mediaUrl: mediaUrl || null,
     });
 
-    // 7. Atualiza a tela em tempo real
-    this.eventsGateway.emitNewMessage( contact.tenantId, contact.id, newMessage);
     return { success: true, message: 'Ação executada pelo n8n com sucesso!', data: newMessage };
   }
 
@@ -625,9 +596,10 @@ export class BotActionsService {
       ? variables.map((v) => ({ type: 'text', text: v }))
       : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
 
+    let metaResponse; // 🌟 AQUI: Preparando para capturar a resposta
     
     try {
-      await this.whatsappService.sendTemplateMessageDynamic(
+      metaResponse = await this.whatsappService.sendTemplateMessageDynamic(
         contact.waId,
         templateName,
         language,
@@ -640,20 +612,46 @@ export class BotActionsService {
       throw new BadRequestException(error.message);
     }
 
-    // Salva no CRM
-    const message = await this.prisma.message.create({
+    // 2. Usa a função auxiliar para salvar com o WAMID e emitir o Socket
+    const message = await this.saveAndEmitMessage(contact.id, contact.tenantId, metaResponse, {
+      body: `[Lembrete de Agenda: ${templateName}]`,
+      type: 'template',
+      templateName: templateName,
+      isTemplate: true,
+    });
+
+    return { success: true, message: 'Template enviado com sucesso!', data: message };
+  }
+
+  // =================================================================
+  // HELPER WAMID: Salva a mensagem com WAMID e emite o Socket
+  // =================================================================
+  private async saveAndEmitMessage(
+    contactId: string,
+    tenantId: string,
+    metaResponse: any,
+    messageData: any
+  ) {
+    // 1. Extrai o WAMID da resposta da Meta de forma segura
+    let wamid = null;
+    if (metaResponse?.messages && metaResponse.messages.length > 0) {
+      wamid = metaResponse.messages[0].id;
+    }
+
+    // 2. Salva no banco injetando o WAMID automaticamente
+    const newMessage = await this.prisma.message.create({
       data: {
-        contactId: contact.id,
+        contactId,
         role: 'MODEL',
-        body: `[Lembrete de Agenda: ${templateName}]`,
-        type: 'template',
         status: 'sent',
-        templateName: templateName,
-        isTemplate: true,
+        wamid: wamid, // <--- A mágica centralizada aqui!
+        ...messageData, // Espalha o resto dos dados (type, body, mediaUrl, etc)
       },
     });
 
-    this.eventsGateway.emitNewMessage( contact.tenantId, contact.id, message);
-    return { success: true, message: 'Template enviado com sucesso!', data: message };
+    // 3. Já emite o Socket para o Frontend atualizar a tela
+    this.eventsGateway.emitNewMessage(tenantId, contactId, newMessage);
+
+    return newMessage;
   }
 }
