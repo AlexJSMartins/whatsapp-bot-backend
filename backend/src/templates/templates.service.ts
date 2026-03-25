@@ -201,6 +201,9 @@ export class TemplatesService {
   // ======================================================
   // BUILDER META COM EXAMPLES
   // ======================================================
+  // ======================================================
+  // BUILDER META COM EXAMPLES
+  // ======================================================
   private buildMetaPayload(template: any) {
     const components: any[] = [];
 
@@ -217,18 +220,19 @@ export class TemplatesService {
             component.example = { header_text: ['Exemplo'] };
           }
         } else {
-          // 🟢 AQUI: Usa o método auxiliar para pegar a URL segura
+          // Mídia: precisa enviar URL de exemplo
           component.example = {
             header_url: [this.getExampleMediaUrl(component.format)],
           };
         }
+        components.push(component);
       }
 
       // --- 2. BODY (COM PROTEÇÃO DE VARIÁVEIS) ---
-      if (c.type === 'BODY') {
+      else if (c.type === 'BODY') {
         let text = c.text.trim();
 
-        // Evita erro de variável no início/fim
+        // Evita erro de variável no início/fim (Regra da Meta)
         if (text.startsWith('{{')) text = 'Olá, ' + text;
         if (text.endsWith('}}') || text.endsWith('}}.'))
           text += ' Atenciosamente.';
@@ -237,20 +241,22 @@ export class TemplatesService {
 
         const vars = text.match(/{{\d+}}/g);
         if (vars) {
-          // Formato Matriz [[ "valor" ]]
+          // Formato correto de exemplo para variáveis de corpo
           component.example = {
             body_text: [vars.map((_, i) => `Exemplo${i + 1}`)],
           };
         }
+        components.push(component);
       }
 
       // --- 3. FOOTER ---
-      if (c.type === 'FOOTER') {
+      else if (c.type === 'FOOTER') {
         component.text = c.text?.trim();
+        components.push(component);
       }
 
-      // --- 4. BUTTONS (COM CORREÇÃO DE URL) ---
-      if (c.type === 'BUTTONS') {
+      // --- 4. BUTTONS (BOTÕES) ---
+      else if (c.type === 'BUTTONS') {
         component.buttons = c.buttons.map((btn: any) => {
           const b: any = { type: btn.type, text: btn.text };
 
@@ -258,7 +264,7 @@ export class TemplatesService {
             b.url = btn.url;
             // Corrige URLs locais para passar na aprovação
             if (b.url.includes('localhost') || b.url.includes('vercel.app')) {
-              b.url = 'https://www.google.com/{{1}}';
+              b.url = 'https://www.google.com';
             }
             // Gera exemplo obrigatório para URL dinâmica
             if (b.url.includes('{{1}}')) {
@@ -269,11 +275,11 @@ export class TemplatesService {
           if (btn.type === 'PHONE_NUMBER') {
             b.phone_number = btn.phoneNumber || btn.phone_number;
           }
+          
           return b;
         });
+        components.push(component);
       }
-
-      components.push(component);
     }
 
     return {
@@ -285,7 +291,7 @@ export class TemplatesService {
   }
 
   // ======================================================
-  // 🟢 NOVO MÉTODO: URLs DE EXEMPLO SEGURAS
+  // MÉTODO: URLs DE EXEMPLO SEGURAS
   // ======================================================
   private getExampleMediaUrl(format: string): string {
     const examples: any = {
