@@ -64,7 +64,7 @@ export class WebhookService {
       const change = body.entry[0].changes[0];
       const value = change.value;
 
-      // --- NOVO: ATUALIZAÇÃO DE STATUS DE TEMPLATE ---
+      // --- ATUALIZAÇÃO DE STATUS DE TEMPLATE ---
       if (
         value.event === 'message_template_status_update' ||
         value.statuses?.some((s: any) => s.type === 'message_template')
@@ -73,7 +73,46 @@ export class WebhookService {
         return;
       }
 
+      // =================================================================
+      // CAPTURA DE STATUS DE LEITURA (Enviado, Entregue, Lido)
+      // =================================================================
+      if (value.statuses && value.statuses.length > 0) {
+        const statusObj = value.statuses[0]; // sent, delivered, read, failed
+        const statusWamid = statusObj.id;
+        const statusCode = statusObj.status;
+
+        if (statusWamid && statusCode) {
+          // 1. Atualiza a mensagem no banco de dados
+          const updatedMessage = await this.prisma.message.updateMany({
+            where: { wamid: statusWamid },
+            data: { status: statusCode }
+          });
+
+          if (updatedMessage.count > 0) {
+            // 2. Busca o contato para saber o TenantId e avisar o React
+            const msgInDb = await this.prisma.message.findFirst({
+              where: { wamid: statusWamid },
+              include: { contact: true }
+            });
+
+            if (msgInDb && msgInDb.contact) {
+              // 3. Emite o evento via Socket para a tela piscar na hora
+              this.eventsGateway.emitNewMessage(
+                msgInDb.contact.tenantId,
+                msgInDb.contactId,
+                { ...msgInDb, status: statusCode } 
+              );
+              this.logger.log(`[Status] Mensagem ${statusWamid} atualizada para: ${statusCode}`);
+            }
+          }
+        }
+        // Retorna aqui porque esse payload de webhook só traz status, não traz mensagem de texto
+        if (!value.messages) return; 
+      }
+
+      // =================================================================
       // --- MENSAGENS ---
+      // =================================================================
       const messageData = value.messages?.[0];
 
       // 2. EXTRAÇÃO DO ID DO TELEFONE
