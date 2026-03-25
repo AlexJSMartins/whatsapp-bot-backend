@@ -174,33 +174,9 @@ export class TemplatesService {
       throw new BadRequestException('Template precisa de BODY com texto.');
     }
 
-    if (category === TemplateCategory.MARKETING) {
-      const hasContext =
-        body.text.includes('recebeu') ||
-        body.text.includes('porque') ||
-        body.text.includes('se cadastrou');
-
-      if (!hasContext) {
-        throw new BadRequestException(
-          'Template de marketing exige contexto explícito.',
-        );
-      }
-
-      const hasQuickReply = components
-        .find(c => c.type === 'BUTTONS')
-        ?.buttons?.some((b: any) => b.type === 'QUICK_REPLY');
-
-      if (hasQuickReply) {
-        throw new BadRequestException(
-          'Quick Reply não é permitido em templates de marketing.',
-        );
-      }
-    }
   }
 
-  // ======================================================
-  // BUILDER META COM EXAMPLES
-  // ======================================================
+
   // ======================================================
   // BUILDER META COM EXAMPLES
   // ======================================================
