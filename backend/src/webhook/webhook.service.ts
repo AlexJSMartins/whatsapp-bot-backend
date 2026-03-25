@@ -81,35 +81,42 @@ export class WebhookService {
         const statusWamid = statusObj.id;
         const statusCode = statusObj.status;
 
+        this.logger.log(`[Status Webhook] Recebeu status '${statusCode}' para o WAMID: ${statusWamid}`);
+
         if (statusWamid && statusCode) {
-          // 1. Atualiza a mensagem no banco de dados
-          const updatedMessage = await this.prisma.message.updateMany({
+          // 1. Busca a mensagem no banco antes de atualizar para garantir que existe
+          const msgInDb = await this.prisma.message.findFirst({
             where: { wamid: statusWamid },
-            data: { status: statusCode }
+            include: { contact: true }
           });
 
-          if (updatedMessage.count > 0) {
-            // 2. Busca o contato para saber o TenantId e avisar o React
-            const msgInDb = await this.prisma.message.findFirst({
-              where: { wamid: statusWamid },
-              include: { contact: true }
+          if (msgInDb) {
+            this.logger.log(`[Status Webhook] Mensagem encontrada no banco! Atualizando status...`);
+            
+            // 2. Atualiza no banco
+            const updatedMessage = await this.prisma.message.update({
+              where: { id: msgInDb.id },
+              data: { status: statusCode }
             });
 
-            if (msgInDb && msgInDb.contact) {
-              // 3. Emite o evento via Socket para a tela piscar na hora
-              this.eventsGateway.emitNewMessage(
-                msgInDb.contact.tenantId,
-                msgInDb.contactId,
-                { ...msgInDb, status: statusCode } 
-              );
-              this.logger.log(`[Status] Mensagem ${statusWamid} atualizada para: ${statusCode}`);
-            }
+            // 3. Emite o evento via Socket para a tela piscar na hora
+            this.eventsGateway.emitNewMessage(
+              msgInDb.contact.tenantId,
+              msgInDb.contactId,
+              updatedMessage // Passa a mensagem com o status novo!
+            );
+            
+            this.logger.log(`[Status Webhook] Socket emitido com sucesso para Tenant: ${msgInDb.contact.tenantId}`);
+          } else {
+             this.logger.warn(`[Status Webhook] ALERTA: Mensagem com WAMID ${statusWamid} não encontrada no banco!`);
           }
         }
-        // Retorna aqui porque esse payload de webhook só traz status, não traz mensagem de texto
+        
+        // Se o payload não tiver um array de 'messages', encerra a execução aqui
         if (!value.messages) return; 
       }
 
+      
       // =================================================================
       // --- MENSAGENS ---
       // =================================================================

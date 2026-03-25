@@ -36,7 +36,6 @@ export class MessageService {
         type,
         mediaUrl,
         mimeType,
-        // (As colunas 'fromMe' e 'ack' foram removidas)
         contact: {
           connect: { id: contactId },
         },
