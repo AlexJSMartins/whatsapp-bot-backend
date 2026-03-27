@@ -79,6 +79,12 @@ model Tenant {
   geminiPromptTemplate String?  @db.Text
   salesPageUrl         String?  @map("sales_page_url")
 
+
+  // --- COMPLIANCE E JURÍDICO ---
+
+  agreements UserAgreement[]
+
+
   // --- INTEGRAÇÃO E AUTOMAÇÃO (n8n / API) ---
   webhookUrl           String?  @map("webhook_url")
   apiKey               String?  @unique @default(uuid()) @map("api_key") // Chave única de acesso à API
@@ -148,6 +154,9 @@ model User {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  
+  // --- COMPLIANCE E JURÍDICO ---
+  agreements UserAgreement[]
 
   @@map("users")
 }
@@ -257,4 +266,29 @@ model SaaSPlan {
   updatedAt       DateTime @updatedAt
 
   @@map("saas_plans")
+}
+
+// ===============================================
+// COMPLIANCE E JURÍDICO (NOVO)
+// ===============================================
+
+model UserAgreement {
+  id              String   @id @default(uuid())
+  
+  documentType    String   @map("document_type")    // Ex: "TERMS_AND_PRIVACY"
+  documentVersion String   @map("document_version") // Ex: "v1.0 - 13/02/2026"
+  
+  // Provas legais (Coletadas no backend, nunca no frontend)
+  ipAddress       String   @map("ip_address")
+  userAgent       String?  @map("user_agent")       // Navegador e SO que o usuário usava
+  acceptedAt      DateTime @default(now()) @map("accepted_at")
+
+  // Relacionamentos
+  user            User     @relation(fields: [userId], references: [id])
+  userId          String   @map("user_id")
+
+  tenant          Tenant   @relation(fields: [tenantId], references: [id])
+  tenantId        String   @map("tenant_id")
+
+  @@map("user_agreements")
 }

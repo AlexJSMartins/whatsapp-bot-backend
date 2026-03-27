@@ -25,6 +25,7 @@ import { CampaignModule } from './campaign/campaign.module';
 import { BullModule } from '@nestjs/bullmq';
 import { AdminController } from './admin/admin.controller';
 import { EmailModule } from './email/email.module';
+import { AgreementsModule } from './agreements/agreements.module';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { EmailModule } from './email/email.module';
     SaasPlansModule,
     CampaignModule,
     EmailModule,
+    AgreementsModule,
   ],
   controllers: [AppController, KiwifyController, AdminController],
   providers: [AppService, PrismaService],
