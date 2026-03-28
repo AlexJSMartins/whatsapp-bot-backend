@@ -51,6 +51,10 @@ class FunnelStepDto {
 
 // Validação para os gatilhos (Triggered Funnels)
 class TriggeredFunnelDto {
+    @IsString()
+    @IsOptional()
+    name?: string;
+
     @IsArray()
     @IsString({ each: true })
     trigger_keywords: string[];
