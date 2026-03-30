@@ -22,6 +22,10 @@ export class KiwifyController {
       throw new BadRequestException('Token de segurança inválido');
     }
 
+    this.logger.log('🕵️ PAYLOAD RECEBIDO DA KIWIFY:');
+    console.dir(body, { depth: null, colors: true }); 
+    // Usamos console.dir com depth: null para garantir que objetos aninhados não apareçam como [Object]
+
     // 2. Extração de Dados
     const orderStatus = body.order_status; // Exemplo: 'paid', 'refunded', 'chargedback'
     const customerEmail = body.Customer.email;

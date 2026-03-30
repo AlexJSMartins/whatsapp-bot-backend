@@ -23,5 +23,13 @@ export class CreateSaasPlanDto {
     @IsBoolean()
     @IsOptional()
     active?: boolean;
+
+    @IsInt()
+    @IsOptional() // Ou IsNotEmpty() se for obrigatório
+    maxBots?: number;
+
+    @IsBoolean()
+    @IsOptional()
+    hasAutomation?: boolean;
 }
 
