@@ -38,8 +38,9 @@ export class EmailService implements OnModuleInit {
   }
 
   async sendWelcomeEmail(email: string, name: string, password: string) {
-    const loginUrl = "https://superfacilita.com/login"; // URL atualizada para o seu domínio
-    const appUrl = "https://superfacilita.com/app"; // Link para a seção do app
+   // Puxa do .env. Se a variável não existir lá, ele usa a string da direita como segurança.
+    const loginUrl = process.env.LOGIN_URL || "https://superfacilita.com/login";
+    const appUrl = process.env.APP_URL || "https://superfacilita.com/app";
 
     const html = `
       <div style="background-color: #0F172A; font-family: 'Inter', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; color: #F8FAFC; border-radius: 16px;">
