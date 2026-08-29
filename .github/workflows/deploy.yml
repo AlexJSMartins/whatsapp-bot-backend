@@ -15,7 +15,7 @@ jobs:
           username: ${{ secrets.USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            # /root/backup.sh (Comentado até criarmos o script na VPS nova)
+            # /root/backup.sh
             
             cd /var/www/superfacilita/backend
             
@@ -24,11 +24,28 @@ jobs:
             git fetch --all
             git reset --hard origin/main
             
-            npm install
+            # 1. Instala todas as dependências (forçando a instalação das de Desenvolvimento)
+            npm install --include=dev
             
+            # 2. Força a instalação do Prisma estável para impedir o download da versão RC/Beta quebrada
+            npm install prisma@latest @prisma/client@latest
+            
+            # 3. Gera o cliente e roda as migrações
             npx prisma generate
             npx prisma migrate deploy
             
+            # 4. Compila o projeto (Gera a pasta dist)
             npm run build
             
-            pm2 restart superfacilita-api || pm2 start dist/main.js --name superfacilita-api
+            # 5. Mapeia a pasta dist no log do GitHub (Isso ajuda muito se der erro de novo)
+            echo "🔍 Analisando onde o Typescript jogou os arquivos compilados:"
+            ls -la dist/ || echo "Pasta dist não encontrada!"
+            
+            # 6. Tenta reiniciar. Se falhar, tenta iniciar procurando o arquivo nos 3 locais mais comuns do NestJS/Typescript
+            pm2 restart superfacilita-api || \
+            pm2 start dist/main.js --name superfacilita-api || \
+            pm2 start dist/src/main.js --name superfacilita-api || \
+            pm2 start dist/index.js --name superfacilita-api
+            
+            # Salva a configuração do PM2 para iniciar com a VPS
+            pm2 save
