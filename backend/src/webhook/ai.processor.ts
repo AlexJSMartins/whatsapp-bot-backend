@@ -123,7 +123,7 @@ export class AiProcessor extends WorkerHost {
                         timestamp: new Date().toISOString()
                     }, { timeout: 3000 }); // ⬅️ ADICIONE ISSO AQUI: Desiste em 3 segundos se o n8n estiver fora
                     this.logger.log(`[Job ${job.id}] ✅ Webhook de Ação disparado para o n8n com sucesso.`);
-                } catch (webhookErr) {
+                } catch (webhookErr: any) {
                     this.logger.warn(`[Job ${job.id}] ⚠️ Falha ao disparar webhook de Ação: ${webhookErr.message}`);
                 }
             } else {
@@ -182,7 +182,7 @@ export class AiProcessor extends WorkerHost {
       }
 
       return { success: true };
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(`[Job ${job.id}] ❌ Erro ao processar resposta da IA:`, error.message);
       throw error;
     }

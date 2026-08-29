@@ -2,6 +2,7 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 
+// O ApiKeyGuard é um guard que verifica se a requisição possui uma chave de API válida no header 'x-api-key'.
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
   constructor(private prisma: PrismaService) {}

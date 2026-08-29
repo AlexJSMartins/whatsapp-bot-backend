@@ -239,6 +239,18 @@ POST /webhook/kiwify
 
 ---
 
+## 🖨️ Módulo de Impressão (Microserviço)
+
+Para garantir máxima performance e escalabilidade, o sistema de impressão local dos restaurantes foi separado do núcleo principal (NestJS). Ele funciona em uma arquitetura de **Microserviços** composta por duas peças externas:
+
+1. **Print Gateway (VPS):** Um microserviço ultra-rápido em Express/Socket.io que recebe as ordens de impressão do n8n e roteia para os computadores dos clientes em tempo real.
+2. **Print Agent (Local):** Um executável instalado no computador do restaurante que recebe a ordem da nuvem e envia para a impressora térmica via USB/Rede.
+
+**Integração com o Core (NestJS):**
+* **Segurança de Socket:** O Gateway de impressão aceita conexões usando a mesma assinatura JWT (`JWT_SECRET`) gerada por este backend. O cliente usa o seu Token JWT no Agente Local para provar sua identidade.
+* **Validação de Webhook:** O n8n envia as ordens de impressão para o Gateway. O Gateway, por sua vez, faz uma leitura direta (via `pg` nativo) na tabela `tenants` do nosso PostgreSQL para validar a `x-api-key`.
+* **Sem Sincronização Necessária:** Se um cliente for bloqueado (`STATUS = CANCELED`) neste backend, a impressão dele no Gateway para de funcionar no mesmo milissegundo, pois o banco de dados é compartilhado.
+
 ## 🌐 WebSockets e Eventos
 
 Utiliza **Socket.IO (NestJS Gateway)** para:

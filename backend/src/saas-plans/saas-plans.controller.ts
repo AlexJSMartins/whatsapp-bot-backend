@@ -18,6 +18,13 @@ import { UpdateSaasPlanDto } from './dto/update-saas-plan.dto';
 export class SaaSPlansController {
   constructor(private readonly saasPlansService: SaaSPlansService) {}
 
+
+  // --- ROTA PÚBLICA PARA A LANDING PAGE E CHECKOUT ---
+  @Get('public')
+  findAllPublic() {
+    return this.saasPlansService.findPublicPlans(); // Usa o método seguro!
+  }
+  
   // --- SEGURANÇA SIMPLES ---
   private validateAdmin(secret: string) {
     if (secret !== process.env.ADMIN_SECRET_KEY) {
@@ -61,4 +68,6 @@ export class SaaSPlansController {
     this.validateAdmin(secret);
     return this.saasPlansService.remove(id);
   }
+
+  
 }

@@ -52,4 +52,24 @@ export class SaaSPlansService {
     await this.findOne(id);
     return this.prisma.saaSPlan.delete({ where: { id } });
   }
+
+
+  // --- BUSCA BLINDADA PARA O FRONTEND PÚBLICO ---
+  findPublicPlans() {
+    return this.prisma.saaSPlan.findMany({
+      where: { 
+        active: true // 1. Só mostra planos que estão ativos no painel
+      },
+      select: {
+        // 2. Filtra as colunas. Não envia os campos kiwifyProductId ou gatewayPlanId!
+        id: true,
+        name: true,
+        price: true,
+        durationDays: true,
+        maxBots: true,
+        hasAutomation: true,
+      },
+      orderBy: { price: 'asc' } // Opcional: já entrega ordenado do mais barato pro mais caro
+    });
+  }
 }

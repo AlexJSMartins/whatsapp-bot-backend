@@ -420,7 +420,7 @@ export class WebhookService {
           buffer: fileBuffer
         } as Express.Multer.File;
 
-        publicUrl = await this.storageService.uploadFileToHostGator(mockFile);
+        publicUrl = await this.storageService.uploadFile(mockFile);
         this.logger.log(`[MEDIA] Salvo no FTP: ${publicUrl}`);
 
       } catch (err) {

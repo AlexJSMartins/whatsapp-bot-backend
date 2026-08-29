@@ -26,6 +26,10 @@ import { BullModule } from '@nestjs/bullmq';
 import { AdminController } from './admin/admin.controller';
 import { EmailModule } from './email/email.module';
 import { AgreementsModule } from './agreements/agreements.module';
+import { PrintersModule } from './printers/printers.module';
+import { AsaasModule } from './asaas/asaas.module';
+import { CheckoutController } from './payment/checkout.controller';
+import { CheckoutService } from './payment/checkout.service';
 
 @Module({
   imports: [
@@ -63,8 +67,10 @@ import { AgreementsModule } from './agreements/agreements.module';
     CampaignModule,
     EmailModule,
     AgreementsModule,
+    PrintersModule,
+    AsaasModule,
   ],
-  controllers: [AppController, KiwifyController, AdminController],
-  providers: [AppService, PrismaService],
+  controllers: [AppController, KiwifyController, AdminController, CheckoutController],
+  providers: [AppService, PrismaService, CheckoutService],
 })
 export class AppModule { }

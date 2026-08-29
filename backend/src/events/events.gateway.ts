@@ -18,7 +18,7 @@ import { ConfigService } from '@nestjs/config';
 })
 export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
-  server: Server;
+  server!: Server;
 
   // Injetamos o JwtService para validar o token
   constructor(

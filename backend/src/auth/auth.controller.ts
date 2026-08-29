@@ -30,9 +30,9 @@ export class AuthController {
     const newUser = await this.authService.signUp(body);
 
     try {
-      // ⬅️ CHAME DIRETAMENTE o EmailService
+      // CHAME DIRETAMENTE o EmailService
       await this.emailService.sendWelcomeEmail(body.email, body.name, body.password);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Usuário criado, mas erro ao enviar email:', e.message);
     }
 
@@ -70,9 +70,9 @@ export class AuthController {
     // Precisamos repassar EXATAMENTE isso para o serviço
     return this.whatsappAuthService.handleFacebookCallback(
         body.code,
-        body.redirect_uri, // ⚠️ Frontend manda com underline
-        body.waba_id,      // ⚠️ Repassa o ID da WABA
-        body.phone_id,     // ⚠️ Repassa o ID do Telefone
+        body.redirect_uri, //  Frontend manda com underline
+        body.waba_id,      //  Repassa o ID da WABA
+        body.phone_id,     //  Repassa o ID do Telefone
         req.user?.sub || req.user?.id || req.user?.userId // 🔒 E O ID DO USUÁRIO LOGADO
     );
   }

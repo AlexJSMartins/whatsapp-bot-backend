@@ -5,7 +5,7 @@ import { Server } from 'socket.io';
 @WebSocketGateway({ cors: { origin: '*' } })
 export class CampaignGateway {
   @WebSocketServer()
-  server: Server;
+  server!: Server;
 
   emitProgress(batchId: string, status: 'success' | 'failed') {
     // Emite um evento único para este lote específico

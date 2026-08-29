@@ -3,10 +3,14 @@ import { Body, Controller, Get, Headers, NotFoundException, Param, Patch, Unauth
 import { PrismaService } from '../prisma/prisma.service'; 
 
 import { randomUUID } from 'crypto';
+import { PrintersService } from 'src/printers/printers.service';
 
 @Controller('admin')
 export class AdminController {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService, 
+    private printersService: PrintersService) 
+    {}
 
   // A validação de segurança fica aqui dentro!
   private validateAdmin(secret: string) {
@@ -128,5 +132,16 @@ export class AdminController {
       where: { id: tenantId },
       data: { apiKey: newKey }
     });
+  }
+
+  // Adicione isso no AdminController (onde as rotas usam a verificação da chave mestra)
+  @Get('customers/:tenantId/printer-token')
+  generatePrinterTokenForCustomer(@Param('tenantId') tenantId: string) {
+    // Reutilizamos a função do PrintersService que criamos anteriormente!
+    const token = this.printersService.generateDeviceToken(tenantId);
+    return {
+      success: true,
+      deviceToken: token,
+    };
   }
 }

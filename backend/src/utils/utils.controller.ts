@@ -24,8 +24,8 @@ export class UtilsController {
       throw new BadRequestException('Nenhum arquivo enviado.');
     }
 
-    // Chama seu serviço existente que sobe para o Hostgator
-    const publicUrl = await this.storageService.uploadFileToHostGator(file);
+    // Chama seu serviço existente que sobe para o Cloudflare R2 e retorna a URL pública
+    const publicUrl = await this.storageService.uploadFile(file);
 
     // Retorna no formato que o Front-end espera: { url: '...' }
     return { url: publicUrl };

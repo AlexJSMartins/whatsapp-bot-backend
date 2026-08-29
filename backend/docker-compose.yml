@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  # ==========================================
+  # BANCO DE DADOS POSTGRESQL (Versão 17)
+  # ==========================================
+  postgres:
+    image: postgres:17
+    container_name: superfacilita-db
+    restart: always
+    ports:
+      - "127.0.0.1:5432:5432" # Blindado localmente na porta padrão
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # ==========================================
+  # REDIS (Filas e Sessões do WhatsApp)
+  # ==========================================
+  redis:
+    image: redis:7
+    container_name: redis-superfacilita
+    restart: always
+    ports:
+      - "127.0.0.1:6379:6379" # Blindado localmente na porta padrão
+    volumes:
+      - redis_data:/data
+
+volumes:
+  postgres_data:
+  redis_data:

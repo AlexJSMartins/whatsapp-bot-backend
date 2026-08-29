@@ -1,0 +1,550 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "superfacilita-delivery-webhook",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "name": "Webhook Entrada",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "id": "e4a7a7b8-1e0e-4b9b-8e0e-4b9b1e0e4b9b",
+      "nextNode": "d8c1e2f3-a4b5-c6d7-e8f9-a0b1c2d3e4f5"
+    },
+    {
+      "parameters": {
+        "conditions": [
+          {
+            "value1": "={{$json.body.message.text}}",
+            "operator": "contains",
+            "value2": "[ACAO:"
+          }
+        ]
+      },
+      "name": "Verificar ACAO",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "id": "d8c1e2f3-a4b5-c6d7-e8f9-a0b1c2d3e4f5",
+      "mainNode": "a5b6c7d8-e9f0-1a2b-3c4d-5e6f7a8b9c0d",
+      "alwaysOutput": false,
+      "branches": {
+        "true": [
+          {
+            "node": "67f8e9a0-1b2c-3d4e-5f6a-7b8c9d0e1f2g",
+            "index": 0
+          }
+        ],
+        "false": []
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "regex": "(?<=\\[ACAO:)(.*?)(?=\\])",
+          "caseSensitive": false,
+          "global": false,
+          "multiline": false
+        },
+        "outputFieldName": "ACAO",
+        "jsonFields": true,
+        "inputFieldName": "={{$json.body.message.text}}",
+        "outputFormat": "string"
+      },
+      "name": "Extrair ACAO",
+      "type": "n8n-nodes-base.textExtractFromRegex",
+      "typeVersion": 1,
+      "id": "67f8e9a0-1b2c-3d4e-5f6a-7b8c9d0e1f2g",
+      "nextNode": "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"
+    },
+    {
+      "parameters": {
+        "options": {
+          "regex": "(?<=\\[NOME:)(.*?)(?=\\])",
+          "caseSensitive": false,
+          "global": false,
+          "multiline": false
+        },
+        "outputFieldName": "NOME",
+        "jsonFields": true,
+        "inputFieldName": "={{$json.body.message.text}}",
+        "outputFormat": "string"
+      },
+      "name": "Extrair NOME",
+      "type": "n8n-nodes-base.textExtractFromRegex",
+      "typeVersion": 1,
+      "id": "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+      "nextNode": "2a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d"
+    },
+    {
+      "parameters": {
+        "options": {
+          "regex": "(?<=\\[PEDIDO:)(.*?)(?=\\])",
+          "caseSensitive": false,
+          "global": false,
+          "multiline": false
+        },
+        "outputFieldName": "PEDIDO",
+        "jsonFields": true,
+        "inputFieldName": "={{$json.body.message.text}}",
+        "outputFormat": "string"
+      },
+      "name": "Extrair PEDIDO",
+      "type": "n8n-nodes-base.textExtractFromRegex",
+      "typeVersion": 1,
+      "id": "2a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d",
+      "nextNode": "3a4b5c6d-7e8f-9a0b-1c2d-3e4f5a6b7c8d"
+    },
+    {
+      "parameters": {
+        "options": {
+          "regex": "(?<=\\[VALOR:)(.*?)(?=\\])",
+          "caseSensitive": false,
+          "global": false,
+          "multiline": false
+        },
+        "outputFieldName": "VALOR",
+        "jsonFields": true,
+        "inputFieldName": "={{$json.body.message.text}}",
+        "outputFormat": "string"
+      },
+      "name": "Extrair VALOR",
+      "type": "n8n-nodes-base.textExtractFromRegex",
+      "typeVersion": 1,
+      "id": "3a4b5c6d-7e8f-9a0b-1c2d-3e4f5a6b7c8d",
+      "nextNode": "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d"
+    },
+    {
+      "parameters": {
+        "options": {
+          "regex": "(?<=\\[ENDERECO:)(.*?)(?=\\])",
+          "caseSensitive": false,
+          "global": false,
+          "multiline": false
+        },
+        "outputFieldName": "ENDERECO",
+        "jsonFields": true,
+        "inputFieldName": "={{$json.body.message.text}}",
+        "outputFormat": "string"
+      },
+      "name": "Extrair ENDERECO",
+      "type": "n8n-nodes-base.textExtractFromRegex",
+      "typeVersion": 1,
+      "id": "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d",
+      "nextNode": "5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d"
+    },
+    {
+      "parameters": {
+        "options": {
+          "regex": "(?<=\\[FORMA_PAGAMENTO:)(.*?)(?=\\])",
+          "caseSensitive": false,
+          "global": false,
+          "multiline": false
+        },
+        "outputFieldName": "FORMA_PAGAMENTO",
+        "jsonFields": true,
+        "inputFieldName": "={{$json.body.message.text}}",
+        "outputFormat": "string"
+      },
+      "name": "Extrair FORMA_PAGAMENTO",
+      "type": "n8n-nodes-base.textExtractFromRegex",
+      "typeVersion": 1,
+      "id": "5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d",
+      "nextNode": "6a7b8c9d-0e1f-2a3b-4c5d-6e7f8a9b0c1d"
+    },
+    {
+      "parameters": {
+        "options": {
+          "regex": "(?<=\\[TROCO:)(.*?)(?=\\])",
+          "caseSensitive": false,
+          "global": false,
+          "multiline": false
+        },
+        "outputFieldName": "TROCO",
+        "jsonFields": true,
+        "inputFieldName": "={{$json.body.message.text}}",
+        "outputFormat": "string"
+      },
+      "name": "Extrair TROCO",
+      "type": "n8n-nodes-base.textExtractFromRegex",
+      "typeVersion": 1,
+      "id": "6a7b8c9d-0e1f-2a3b-4c5d-6e7f8a9b0c1d",
+      "nextNode": "7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d"
+    },
+    {
+      "parameters": {
+        "mode": "string",
+        "value": "={{$node[\"Extrair ACAO\"].json.ACAO}}",
+        "options": {},
+        "conditions": [
+          {
+            "value": "RETIRADA_BALCAO",
+            "name": "RETIRADA_BALCAO",
+            "type": "string"
+          },
+          {
+            "value": "ENTREGA_PAGAR_MOTOBOY",
+            "name": "ENTREGA_PAGAR_MOTOBOY",
+            "type": "string"
+          },
+          {
+            "value": "GERAR_PIX",
+            "name": "GERAR_PIX",
+            "type": "string"
+          }
+        ]
+      },
+      "name": "Roteador ACAO",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "id": "7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d",
+      "mainNode": "8a9b0c1d-2e3f-4a5b-6c7d-8e9f0a1b2c3d",
+      "branches": {
+        "RETIRADA_BALCAO": [
+          {
+            "node": "9a0b1c2d-3e4f-5a6b-7c8d-9e0f1a2b3c4d",
+            "index": 0
+          }
+        ],
+        "ENTREGA_PAGAR_MOTOBOY": [
+          {
+            "node": "a0b1c2d3-e4f5-6a7b-8c9d-0e1f2a3b4c5d",
+            "index": 0
+          }
+        ],
+        "GERAR_PIX": [
+          {
+            "node": "b0c1d2e3-f4a5-6b7c-8d9e-0f1a2b3c4d5e",
+            "index": 0
+          }
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "http://localhost:3000/message",
+        "jsonBody": true,
+        "sendOnlySet": true,
+        "specifyBody": "json",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParameters": [
+          {
+            "name": "body",
+            "value": "Tudo certo, {{$node[\"Extrair NOME\"].json.NOME}}! Seu pedido já está na cozinha. Te aviso assim que puder vir retirar no balcão."
+          },
+          {
+            "name": "role",
+            "value": "MODEL"
+          },
+          {
+            "name": "contactId",
+            "value": "={{$json.body.message.from}}"
+          }
+        ]
+      },
+      "name": "Enviar Mensagem Retirada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "id": "9a0b1c2d-3e4f-5a6b-7c8d-9e0f1a2b3c4d"
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "http://localhost:3000/message",
+        "jsonBody": true,
+        "sendOnlySet": true,
+        "specifyBody": "json",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParameters": [
+          {
+            "name": "body",
+            "value": "Pedido confirmado, {{$node[\"Extrair NOME\"].json.NOME}}! Já mandamos pra cozinha. O motoboy levará seu pedido no endereço: {{$node[\"Extrair ENDERECO\"].json.ENDERECO}}. Forma de pagamento: {{$node[\"Extrair FORMA_PAGAMENTO\"].json.FORMA_PAGAMENTO}} (Troco para: {{$node[\"Extrair TROCO\"].json.TROCO}})."
+          },
+          {
+            "name": "role",
+            "value": "MODEL"
+          },
+          {
+            "name": "contactId",
+            "value": "={{$json.body.message.from}}"
+          }
+        ]
+      },
+      "name": "Enviar Mensagem Entrega",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "id": "a0b1c2d3-e4f5-6a7b-8c9d-0e1f2a3b4c5d"
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.mercadopago.com/checkout/v1/payments?access_token=YOUR_MERCADO_PAGO_TEST_TOKEN",
+        "jsonBody": true,
+        "sendOnlySet": true,
+        "specifyBody": "json",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParameters": [
+          {
+            "name": "transaction_amount",
+            "value": "={{$node[\"Extrair VALOR\"].json.VALOR}}"
+          },
+          {
+            "name": "description",
+            "value": "Pagamento do Pedido #{{$node[\"Extrair PEDIDO\"].json.PEDIDO}}"
+          },
+          {
+            "name": "payment_method_id",
+            "value": "pix"
+          },
+          {
+            "name": "payer.email",
+            "value": "test_user_123@test.com"
+          }
+        ]
+      },
+      "name": "Gerar PIX Mercado Pago",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "id": "b0c1d2e3-f4a5-6b7c-8d9e-0f1a2b3c4d5e",
+      "nextNode": "c0d1e2f3-a4b5-c6d7-e8f9-a0b1c2d3e4f5"
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "http://localhost:3000/message",
+        "jsonBody": true,
+        "sendOnlySet": true,
+        "specifyBody": "json",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParameters": [
+          {
+            "name": "body",
+            "value": "Seu Pix Copia e Cola para o pedido #{{$node[\"Extrair PEDIDO\"].json.PEDIDO}} é: {{$node[\"Gerar PIX Mercado Pago\"].json.point_of_interaction.transaction_data.qr_code}} Por favor, efetue o pagamento de {{$node[\"Extrair VALOR\"].json.VALOR}}."
+          },
+          {
+            "name": "role",
+            "value": "MODEL"
+          },
+          {
+            "name": "contactId",
+            "value": "={{$json.body.message.from}}"
+          }
+        ]
+      },
+      "name": "Enviar Pix Copia e Cola",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "id": "c0d1e2f3-a4b5-c6d7-e8f9-a0b1c2d3e4f5",
+      "nextNode": "d0e1f2a3-b4c5-d6e7-f8a9-b0c1d2e3f4a5"
+    },
+    {
+      "parameters": {
+        "mode": "timeout",
+        "value": "15",
+        "unit": "minutes",
+        "webhookId": "webhook_pix_confirmation",
+        "httpMethod": "POST"
+      },
+      "name": "Aguardar Confirmação PIX",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "id": "d0e1f2a3-b4c5-d6e7-f8a9-b0c1d2e3f4a5",
+      "mainNode": "e0f1a2b3-c4d5-e6f7-a8b9-c0d1e2f3a4b5",
+      "branches": {
+        "timeout": [
+          {
+            "node": "f0a1b2c3-d4e5-f6a7-b8c9-d0e1f2a3b4c5",
+            "index": 0
+          }
+        ],
+        "default": [
+          {
+            "node": "e0f1a2b3-c4d5-e6f7-a8b9-c0d1e2f3a4b5",
+            "index": 0
+          }
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "http://localhost:3000/message",
+        "jsonBody": true,
+        "sendOnlySet": true,
+        "specifyBody": "json",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParameters": [
+          {
+            "name": "body",
+            "value": "=Seu pagamento PIX foi confirmado, {{$node[\"Extrair NOME\"].json.NOME}}! Seu pedido será para {{$node[\"Extrair TIPO_ENTREGA\"].json.TIPO_ENTREGA}}."
+          },
+          {
+            "name": "role",
+            "value": "MODEL"
+          },
+          {
+            "name": "contactId",
+            "value": "={{$json.body.message.from}}"
+          }
+        ]
+      },
+      "name": "Confirmar Pagamento PIX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "id": "e0f1a2b3-c4d5-e6f7-a8b9-c0d1e2f3a4b5"
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "http://localhost:3000/message",
+        "jsonBody": true,
+        "sendOnlySet": true,
+        "specifyBody": "json",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParameters": [
+          {
+            "name": "body",
+            "value": "Seu tempo para pagamento PIX expirou, {{$node[\"Extrair NOME\"].json.NOME}}. Por favor, faça um novo pedido se ainda desejar continuar."
+          },
+          {
+            "name": "role",
+            "value": "MODEL"
+          },
+          {
+            "name": "contactId",
+            "value": "={{$json.body.message.from}}"
+          }
+        ]
+      },
+      "name": "Notificar PIX Expirado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "id": "f0a1b2c3-d4e5-f6a7-b8c9-d0e1f2a3b4c5"
+    }
+  ],
+  "connections": {
+    "Webhook Entrada": [
+      [
+        {
+          "node": "Verificar ACAO",
+          "input": 0
+        }
+      ]
+    ],
+    "Verificar ACAO": [
+      [
+        {
+          "node": "Extrair ACAO",
+          "input": 0
+        }
+      ]
+    ],
+    "Extrair ACAO": [
+      [
+        {
+          "node": "Extrair NOME",
+          "input": 0
+        }
+      ]
+    ],
+    "Extrair NOME": [
+      [
+        {
+          "node": "Extrair PEDIDO",
+          "input": 0
+        }
+      ]
+    ],
+    "Extrair PEDIDO": [
+      [
+        {
+          "node": "Extrair VALOR",
+          "input": 0
+        }
+      ]
+    ],
+    "Extrair VALOR": [
+      [
+        {
+          "node": "Extrair ENDERECO",
+          "input": 0
+        }
+      ]
+    ],
+    "Extrair ENDERECO": [
+      [
+        {
+          "node": "Extrair FORMA_PAGAMENTO",
+          "input": 0
+        }
+      ]
+    ],
+    "Extrair FORMA_PAGAMENTO": [
+      [
+        {
+          "node": "Extrair TROCO",
+          "input": 0
+        }
+      ]
+    ],
+    "Extrair TROCO": [
+      [
+        {
+          "node": "Roteador ACAO",
+          "input": 0
+        }
+      ]
+    ],
+    "Roteador ACAO": [
+      [],
+      [],
+      []
+    ],
+    "Enviar Mensagem Retirada": [],
+    "Enviar Mensagem Entrega": [],
+    "Gerar PIX Mercado Pago": [
+      [
+        {
+          "node": "Enviar Pix Copia e Cola",
+          "input": 0
+        }
+      ]
+    ],
+    "Enviar Pix Copia e Cola": [
+      [
+        {
+          "node": "Aguardar Confirmação PIX",
+          "input": 0
+        }
+      ]
+    ],
+    "Aguardar Confirmação PIX": [
+      [
+        {
+          "node": "Confirmar Pagamento PIX",
+          "input": 0
+        }
+      ],
+      [
+        {
+          "node": "Notificar PIX Expirado",
+          "input": 0
+        }
+      ]
+    ],
+    "Confirmar Pagamento PIX": [],
+    "Notificar PIX Expirado": []
+  },
+  "active": false,
+  "id": "superfacilita-delivery-workflow",
+  "name": "Superfacilita Delivery",
+  "version": 1
+}

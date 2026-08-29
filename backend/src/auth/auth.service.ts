@@ -112,13 +112,23 @@ export class AuthService {
       throw new UnauthorizedException('Email ou senha inválidos');
     }
 
-    // Verifica status do Tenant antes de permitir login 
+    // ========================================================
+    // BLOQUEIOS DE ACESSO BASEADOS NO PAGAMENTO (AS TRAVAS)
+    // ========================================================
     if (user.tenant) {
         const status = user.tenant.status;
-        // Se estiver Cancelado ou Banido, não deixa logar de jeito nenhum
+
+        // 1. O cliente fez o checkout, mas o Pix/Boleto ainda não compensou
+        if (status === 'PENDING_PAYMENT') {
+            throw new UnauthorizedException(
+                'Seu pagamento ainda está sendo processado ou aguardando pagamento.'
+            );
+        }
+
+        // 2. O cliente foi banido, teve chargeback ou cancelou
         if (status === 'CANCELED' || status === 'BANNED') {
             throw new UnauthorizedException(
-                'Sua conta foi cancelada ou suspensa. Entre em contato com o suporte.'
+                'Sua conta foi suspensa. Entre em contato com o suporte.'
             );
         }
     }
@@ -133,11 +143,7 @@ export class AuthService {
     }
 
     throw new UnauthorizedException('Email ou senha inválidos');
-
-    
   }
-
-  
 
   // --- GERAR TOKEN (LOGIN) ---
   async login(user: User) {

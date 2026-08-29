@@ -92,7 +92,9 @@ model Tenant {
   // --- CONTROLE FINANCEIRO / SAAS ---
   status               String   @default("TRIAL") 
   planType             String   @default("FREE")  
-  expiresAt            DateTime?                 
+  expiresAt            DateTime?
+  asaasCustomerId      String?  @map("asaas_customer_id")     // Guarda o ID do cliente no Asaas (ex: cus_00001)
+  asaasSubscriptionId  String?  @map("asaas_subscription_id") // Guarda a assinatura ativa                 
   kiwifyId             String?
   maxBots              Int      @default(1)     @map("max_bots") 
   hasAutomation        Boolean  @default(false) @map("has_automation")                  
@@ -252,7 +254,8 @@ model SaaSPlan {
   id              String   @id @default(uuid())
   
   name            String   // Ex: "Plano Anual", "Promoção Natal"
-  kiwifyProductId String   @unique @map("kiwify_product_id") // O ID que vem no webhook
+  kiwifyProductId String   @unique @map("kiwify_product_id") // O ID que vem no webhook kiwify
+  gatewayPlanId   String?   @unique @map("gateway_plan_id") // gateway Assas
   
   durationDays    Int      // Ex: 30, 180, 365
   price           Decimal? // Opcional, para relatórios

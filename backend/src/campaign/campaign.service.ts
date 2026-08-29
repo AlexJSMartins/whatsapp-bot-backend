@@ -82,7 +82,7 @@ export class CampaignService {
         else finalMediaType = 'DOCUMENT';
       }
 
-      publicUrl = await this.storageService.uploadFileToHostGator(file);
+      publicUrl = await this.storageService.uploadFile(file);
       mediaId = await this.whatsappService.uploadMediaToMeta(file, phoneNumberId, accessToken);
     }
 
@@ -312,7 +312,7 @@ contacts: any[], phoneId: string, token: string, template: any, textBody: string
 
   // Método temporário para teste de estresse
 async injectTestMessages(tenantId: string) {
-  this.logger.log(`🚀 Injetando 10 mensagens de teste para o tenant: ${tenantId}`);
+  this.logger.log(` Injetando 10 mensagens de teste para o tenant: ${tenantId}`);
 
   const testJobs = Array.from({ length: 10 }).map((_, i) => ({
     name: 'send-mass-message',

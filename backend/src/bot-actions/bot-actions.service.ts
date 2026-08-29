@@ -16,6 +16,7 @@ import { MessagePart } from 'src/utils/bot.types';
 import { EventsGateway } from 'src/events/events.gateway';
 import { Express } from 'express';
 
+
 @Injectable()
 export class BotActionsService {
   private readonly logger = new Logger(BotActionsService.name);
@@ -343,7 +344,7 @@ export class BotActionsService {
     // 2. Upload HostGator para salvar no histórico
     let publicUrlForHistory: string;
     try {
-      publicUrlForHistory = await this.storageService.uploadFileToHostGator(file);
+      publicUrlForHistory = await this.storageService.uploadFile(file);
     } catch (storageError) {
       console.error(`[Histórico] Falha no upload para HostGator:`, storageError);
       publicUrlForHistory = '';
@@ -477,7 +478,7 @@ export class BotActionsService {
   }
 
   // =================================================================
-  // HELPER PRIVADO
+  // HELPER PRIVADO para buscar Contato, Sessão e Token de uma vez só
   // =================================================================
   private async findContactAndSession(contactId: string) {
     const contact = await this.prisma.contact.findUnique({
@@ -540,7 +541,7 @@ export class BotActionsService {
     const { contact, session, token } = await this.findApiContext(apiKey, phone);
     
     let messageType = 'text';
-    let metaResponse; // 🌟 AQUI: Preparando para capturar a resposta
+    let metaResponse; //  AQUI: Preparando para capturar a resposta
 
     if (mediaUrl) {
       const isImage = mediaUrl.match(/\.(jpeg|jpg|gif|png)$/i) != null;
@@ -596,7 +597,7 @@ export class BotActionsService {
       ? variables.map((v) => ({ type: 'text', text: v }))
       : [{ type: 'text', text: (contact.name || 'Cliente').split(' ')[0] }];
 
-    let metaResponse; // 🌟 AQUI: Preparando para capturar a resposta
+    let metaResponse; // AQUI: Preparando para capturar a resposta
     
     try {
       metaResponse = await this.whatsappService.sendTemplateMessageDynamic(

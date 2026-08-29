@@ -188,7 +188,7 @@ export class WhatsappAuthService {
         }
       );
       // Se chegar aqui, é porque deu certo!
-    } catch (error) {
+    } catch (error: any) {
       console.error('[Auth] Erro ao inscrever webhook:', error.response?.data || error.message);
       // Não damos throw aqui para não travar o login, mas é importante logar
     }
