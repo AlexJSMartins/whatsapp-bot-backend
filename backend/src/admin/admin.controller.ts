@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { randomUUID } from 'crypto';
 import { PrintersService } from 'src/printers/printers.service';
 
+
 @Controller('admin')
 export class AdminController {
   constructor(
