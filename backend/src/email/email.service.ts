@@ -8,7 +8,7 @@ export class EmailService implements OnModuleInit {
 
   constructor() {
     this.transporter = nodemailer.createTransport({
-      host: 'smtp.titan.email',
+      host: 'smtp.umbler.com',
       port: 587,
       secure: false,
       auth: {
@@ -29,24 +29,24 @@ export class EmailService implements OnModuleInit {
    */
   async onModuleInit() {
     // Verifica a conexão com o servidor SMTP do Titan
-    try {
+   try {
       await this.transporter.verify();
-      
+      // console.log('✅ Conexão SMTP com a Umbler estabelecida com sucesso!');
     } catch (error) {
-      console.error('❌ SMTP ERROR - Falha ao conectar no Titan:', error);
+      console.error('❌ SMTP ERROR - Falha ao conectar na Umbler:', error);
     }
   }
 
   async sendWelcomeEmail(email: string, name: string, password: string) {
    // Puxa do .env. Se a variável não existir lá, ele usa a string da direita como segurança.
-    const loginUrl = process.env.LOGIN_URL || "https://superfacilita.com/login";
-    const appUrl = process.env.APP_URL || "https://superfacilita.com/app";
+    const loginUrl = process.env.LOGIN_URL || "https://superfacilitachat.com/login";
+    const appUrl = process.env.APP_URL || "https://superfacilitachat.com/app";
 
     const html = `
       <div style="background-color: #0F172A; font-family: 'Inter', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; color: #F8FAFC; border-radius: 16px;">
         
         <div style="text-align: center; margin-bottom: 30px;">
-          <img src="https://superfacilita.com/logo.png" alt="Super Facilita Chat" style="width: 80px; height: auto; margin-bottom: 10px;">
+          <img src="https://superfacilitachat.com/logo.png" alt="Super Facilita Chat" style="width: 80px; height: auto; margin-bottom: 10px;">
           <h1 style="color: #FFFFFF; font-size: 20px; font-weight: 800; margin: 0; letter-spacing: -0.5px; text-transform: uppercase;">
             Super <span style="color: #F97316;">Facilita</span> Chat
           </h1>
@@ -100,7 +100,7 @@ export class EmailService implements OnModuleInit {
       <div style="background-color: #0F172A; font-family: 'Inter', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px; color: #F8FAFC; border-radius: 16px;">
         
         <div style="text-align: center; margin-bottom: 30px;">
-          <img src="https://superfacilita.com/logo.png" alt="Super Facilita Chat" style="width: 80px; height: auto; margin-bottom: 10px;">
+          <img src="https://superfacilitachat.com/logo.png" alt="Super Facilita Chat" style="width: 80px; height: auto; margin-bottom: 10px;">
           <h1 style="color: #FFFFFF; font-size: 20px; font-weight: 800; margin: 0; letter-spacing: -0.5px; text-transform: uppercase;">
             Super <span style="color: #F97316;">Facilita</span> Chat
           </h1>
