@@ -1,3 +1,5 @@
+//backend/src/asaas/asaas.service.ts
+
 import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -55,7 +57,7 @@ export class AsaasService {
         customerIP: customerIp,
         creditCard: {
           holderName: dto.cardName,
-          number: dto.cardNumber,
+          number: dto.cardNumber.replace(/\D/g, ''), // Remove caracteres não numéricos
           expiryMonth: month.trim(),
           expiryYear: year.trim(),
           ccv: dto.cardCvv

@@ -30,6 +30,7 @@ import { PrintersModule } from './printers/printers.module';
 import { AsaasModule } from './asaas/asaas.module';
 import { CheckoutController } from './payment/checkout.controller';
 import { CheckoutService } from './payment/checkout.service';
+import { AsaasWebhookController } from './payment/asaas-webhook.controller';
 
 @Module({
   imports: [
@@ -70,7 +71,7 @@ import { CheckoutService } from './payment/checkout.service';
     PrintersModule,
     AsaasModule,
   ],
-  controllers: [AppController, KiwifyController, AdminController, CheckoutController],
+  controllers: [AppController, KiwifyController, AdminController, CheckoutController, AsaasWebhookController],
   providers: [AppService, PrismaService, CheckoutService],
 })
 export class AppModule { }
