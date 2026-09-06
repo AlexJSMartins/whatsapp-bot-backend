@@ -8,14 +8,14 @@ export class EmailService implements OnModuleInit {
 
   constructor() {
     this.transporter = nodemailer.createTransport({
-      host: 'smtp.umbler.com',
-      port: 587,
+      host: process.env.EMAIL_HOST,
+      port: Number(process.env.EMAIL_PORT),
       secure: false,
       auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS,
       },
-      authMethod: 'LOGIN', 
+      //authMethod: 'LOGIN', 
       tls: {
         rejectUnauthorized: false,
       },
@@ -28,7 +28,7 @@ export class EmailService implements OnModuleInit {
    * Ideal para detectar erro de credencial na inicialização
    */
   async onModuleInit() {
-    // Verifica a conexão com o servidor SMTP do Titan
+    // Verifica a conexão com o servidor SMTP do Umbler
    try {
       await this.transporter.verify();
       // console.log('✅ Conexão SMTP com a Umbler estabelecida com sucesso!');
