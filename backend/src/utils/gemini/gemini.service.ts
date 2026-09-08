@@ -1,11 +1,12 @@
 // backend/src/utils/gemini/gemini.service.ts
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { GoogleGenerativeAI, Content, Part } from '@google/generative-ai';
-
 import { MessagePart } from '../bot.types';
 
 @Injectable()
 export class GeminiService {
+  private readonly logger = new Logger(GeminiService.name);
+
   // Este método é responsável por enviar uma mensagem para o modelo Gemini e obter a resposta
   async getGeminiResponse(
     systemPrompt: string,
@@ -14,73 +15,83 @@ export class GeminiService {
     geminiApiKey: string,
   ): Promise<string> {
     if (!geminiApiKey) {
-      console.error('Chave de API do Gemini não fornecida para este tenant.');
+      this.logger.error('Chave de API do Gemini não fornecida para este tenant.');
       return '';
     }
 
-    try {
-      // Inicializa o cliente do Gemini com a chave de API
-      const genAI = new GoogleGenerativeAI(geminiApiKey);
-      //
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' }); // Recomendo usar 'gemini-1.5-flash' se '2.5' não existir
-      // Inicia o chat com o prompt do sistema como a primeira instrução
-      const chat = model.startChat({
+    // Inicializa o cliente do Gemini com a chave de API
+    const genAI = new GoogleGenerativeAI(geminiApiKey);
+    
+    // Função auxiliar para inicializar o chat (para não repetir código no fallback)
+    const initChat = (modelName: string) => {
+      const model = genAI.getGenerativeModel({ model: modelName });
+      return model.startChat({
         history: [
           { role: 'user', parts: [{ text: systemPrompt }] },
           {
             role: 'model',
-            parts: [
-              {
-                text: 'Entendido. Estou pronto para ajudar seguindo essas regras.',
-              },
-            ],
+            parts: [{ text: 'Entendido. Estou pronto para ajudar seguindo essas regras.' }],
           },
           ...history,
         ],
       });
+    };
 
-      const userParts: Part[] = [];
+    const userParts: Part[] = [];
 
-      if (
-        // Se a nova mensagem do usuário for um áudio, tentamos enviar o áudio em Base64 para o Gemini
-        newUserMessage.type === 'audio' &&
-        newUserMessage.rawData &&
-        newUserMessage.mimeType
-      ) {
-        
-        // Descomente o log abaixo para depurar o envio de áudio
-        /* console.log(
-          `[Gemini] Enviando áudio (MimeType: ${newUserMessage.mimeType})...`,
-        ); */
-
-
-        // 1. Adiciona o áudio em Base64
-        userParts.push({
-          inlineData: {
-            mimeType: newUserMessage.mimeType,
-            data: newUserMessage.rawData,
-          },
-        });
-        // 2. Adiciona um prompt de texto para guiar o Gemini
-        userParts.push({
-          text: '(O usuário enviou o áudio acima. Responda diretamente ao conteúdo dele, sem precisar transcrevê-lo. Forneça uma resposta completa com base no que foi dito.)',
-        });
-      } else {
-        
-        //console.log(`[Gemini] Enviando texto: "${newUserMessage.text}"`);
-        // Fallback: Se for texto ou se o áudio falhou no upload (rawData está vazio), envia como texto normal
-        userParts.push({ text: newUserMessage.text });
-      }
-
-      // Envia a mensagem do usuário para o Gemini e aguarda a resposta
-      const result = await chat.sendMessage(userParts);
-      // Extrai o texto da resposta do Gemini
-      const response = result.response;
-      
-      return response.text();
-    } catch (error) {
-      console.error('Erro na comunicação com o Gemini:', error);
-      return '';
+    if (
+      // Se a nova mensagem do usuário for um áudio, tentamos enviar o áudio em Base64 para o Gemini
+      newUserMessage.type === 'audio' &&
+      newUserMessage.rawData &&
+      newUserMessage.mimeType
+    ) {
+      // 1. Adiciona o áudio em Base64
+      userParts.push({
+        inlineData: {
+          mimeType: newUserMessage.mimeType,
+          data: newUserMessage.rawData,
+        },
+      });
+      // 2. Adiciona um prompt de texto para guiar o Gemini
+      userParts.push({
+        text: '(O usuário enviou o áudio acima. Responda diretamente ao conteúdo dele, sem precisar transcrevê-lo. Forneça uma resposta completa com base no que foi dito.)',
+      });
+    } else {
+      // Fallback: Se for texto ou se o áudio falhou no upload (rawData está vazio), envia como texto normal
+      userParts.push({ text: newUserMessage.text });
     }
+
+    // =================================================================
+    //  SISTEMA DE FALLBACK AUTOMÁTICO (CASCATA DE MODELOS)
+    // =================================================================
+    const modelosParaTestar = ['gemini-2.5-flash', 'gemini-2-flash', 'gemini-2.5-pro', 'gemini-3.5-flash', 'gemini-3.5-pro'];
+    let ultimoErro: any = null;
+
+    for (const modelo of modelosParaTestar) {
+      try {
+        const chat = initChat(modelo);
+        const result = await chat.sendMessage(userParts);
+        
+        // Se deu certo no modelo atual, retorna e interrompe o loop
+        return result.response.text();
+        
+      } catch (error: any) {
+        ultimoErro = error;
+        
+        // Se for erro de sobrecarga (503) ou cota (429), avisa e tenta o próximo modelo do Array
+        if (error.status === 503 || error.status === 429) {
+          this.logger.warn(`⚠️ Modelo ${modelo} indisponível (503/429). Pulando para o próximo...`);
+          continue; 
+        }
+        
+        // Se for erro grave (ex: Chave de API inválida 400/403), não perde tempo testando os outros
+        this.logger.error(`❌ Erro fatal de API no modelo ${modelo}:`, error);
+        throw error;
+      }
+    }
+
+    // Se o loop terminou e nenhum modelo funcionou, joga o erro para o BullMQ tentar de novo mais tarde
+    this.logger.error('❌ Todos os modelos de fallback falharam devido à instabilidade do Google.');
+    throw ultimoErro;
   }
 }

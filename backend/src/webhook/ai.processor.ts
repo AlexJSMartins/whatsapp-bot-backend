@@ -1,5 +1,5 @@
 // backend/src/webhook/ai.processor.ts
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -30,14 +30,22 @@ export class AiProcessor extends WorkerHost {
     this.logger.log(`[Job ${job.id}] 🤖 Processando IA para o contato: ${conversationState.waId}`);
 
     try {
+     // =================================================================
+      // FILTRO DE MEMÓRIA (CONTEXTO DA IA) - 6 HORAS
+      // =================================================================
+      const HORAS_MEMORIA = 6; 
+      const limiteMemoria = new Date();
+      limiteMemoria.setHours(limiteMemoria.getHours() - HORAS_MEMORIA);
+
       // 1. Busca Histórico Recente do Banco para contexto
       const recentMessages = await this.prisma.message.findMany({
         where: { 
           contactId: conversationId,
-          type: { not: 'system_intent' } // ISSO IMPEDE A IA DE "VER" OS PRÓPRIOS GATILHOS DE AÇÃO QUE ELA MESMA GEROU, EVITANDO CONFUSÃO NO HISTÓRICO
+          type: { not: 'system_intent' },
+          timestamp: { gte: limiteMemoria } 
         },
         orderBy: { timestamp: 'asc' },
-        take: 20, // Pegamos um pouco mais para garantir contexto
+        take: 20, 
       });
 
       const historyForGemini: Content[] = [];
@@ -96,7 +104,7 @@ export class AiProcessor extends WorkerHost {
         );
 
         // =====================================================================
-        // 🚀 ORQUESTRAÇÃO HÍBRIDA (GATILHO DE AÇÃO VS RESPOSTA NORMAL)
+        // ORQUESTRAÇÃO HÍBRIDA (GATILHO DE AÇÃO VS RESPOSTA NORMAL)
         // =====================================================================
         if (botResponseText.includes('[ACAO:')) {
             this.logger.log(`[Job ${job.id}] ⚡ Intenção detectada pelo Gemini. Redirecionando para o n8n...`);
@@ -186,5 +194,29 @@ export class AiProcessor extends WorkerHost {
       this.logger.error(`[Job ${job.id}] ❌ Erro ao processar resposta da IA:`, error.message);
       throw error;
     }
+  }
+// ====================================================================
+//  EVENTO DE FALHA DEFINITIVA (QUANDO O JOB ATINGE O LIMITE DE TENTATIVAS)
+// ====================================================================
+  @OnWorkerEvent('failed')
+  async onFailed(job: Job, error: Error) {
+    this.logger.error(`Job ${job.id} falhou definitivamente: ${error.message}`);
+    
+    const { tenantConfig, conversationState } = job.data;
+    const contactId = conversationState.id;
+
+    // 1. Envia uma mensagem humanizada avisando o cliente
+    await this.whatsappService.sendTextMessage(
+      conversationState.waId,
+      "Nosso assistente virtual está passando por uma instabilidade momentânea. 🤖\n\nVou transferir você para um dos nossos atendentes humanos dar continuidade ao seu atendimento, um momento!",
+      tenantConfig.metaAccessToken,
+      tenantConfig.phoneNumberId
+    );
+
+    // 2. Muda o status do contato no banco de dados para pausado para desativar a IA
+    await this.prisma.contact.update({
+      where: { id: contactId },
+      data: { botStatus: 'PAUSED' } // Evita que a IA processe mensagens futuras[cite: 1]
+    });
   }
 }

@@ -186,7 +186,38 @@ export class WebhookService {
 
       const bufferKey = `${tenantConfig.id}_${from}`;
 
-      // 6. CONTATO & JANELA DE 24H (ATUALIZAÇÃO CRÍTICA)
+     // 6. BUSCA O CONTATO ANTES PARA SABER A HORA DA ÚLTIMA MENSAGEM
+      const existingContact = await this.prisma.contact.findUnique({
+        where: { tenantId_waId: { tenantId: tenantConfig.id, waId: from } }
+      });
+
+      // Preserva o status atual ou inicia limpo
+      let statusSessao = existingContact?.status || 'WAITING_GEMINI';
+      let currentProductId = existingContact?.currentProductId;
+      let mainFunnelExecuted = existingContact?.mainFunnelExecuted || false;
+
+      // =================================================================
+      // 🔄 RESET DE SESSÃO (ESQUECIMENTO APÓS 6 HORAS)
+      // =================================================================
+      const HORAS_RESET = 6; 
+      
+      if (existingContact?.lastCustomerMessageAt) {
+        const ultimaMensagemTempo = new Date(existingContact.lastCustomerMessageAt).getTime();
+        
+        // Voltando a dividir por (1000 * 60 * 60) para calcular em HORAS
+        const diffHoras = (Date.now() - ultimaMensagemTempo) / (1000 * 60 * 60);
+
+        // Se passou de 6 horas, limpa os dados
+        if (diffHoras >= HORAS_RESET) { 
+          this.logger.log(`[Reset] Sessão do contato ${from} expirou após ${diffHoras.toFixed(1)} horas. Resetando atendimento...`);
+          
+          statusSessao = 'WAITING_GEMINI';
+          currentProductId = null;
+          mainFunnelExecuted = false;
+        }
+      }
+
+      // 7. CRIA OU ATUALIZA O CONTATO JÁ APLICANDO O RESET (SE HOUVER) E RENOVANDO A JANELA DE 24H
       const contactData = value.contacts?.[0];
       const contact = await this.prisma.contact.upsert({
         where: { tenantId_waId: { tenantId: tenantConfig.id, waId: from } },
@@ -194,32 +225,32 @@ export class WebhookService {
           waId: from,
           name: contactData?.profile?.name || from,
           tenantId: tenantConfig.id,
-          status: 'WAITING_GEMINI',
-          // Abre a janela de 24h na criação (pois é mensagem do cliente)
+          status: statusSessao,
           lastCustomerMessageAt: new Date(),
           lastMessageAt: new Date(),
           is24hWindowOpen: true,
-
-
-
         },
         update: {
           name: contactData?.profile?.name || undefined,
-          // RENOVA A JANELA DE 24H AQUI
-          lastCustomerMessageAt: new Date(),
+          status: statusSessao,
+          currentProductId: currentProductId, 
+          mainFunnelExecuted: mainFunnelExecuted,
+          lastCustomerMessageAt: new Date(), // Renova a janela
           lastMessageAt: new Date(),
           is24hWindowOpen: true,
         },
       });
+
       this.eventsGateway.emitContactUpdate({
         id: contact.id,
         tenantId: tenantConfig.id,
         is24hWindowOpen: true,
+        botStatus: contact.botStatus ?? undefined,
         ...(contact.lastCustomerMessageAt && { lastCustomerMessageAt: contact.lastCustomerMessageAt }),
       });
 
 
-      // 7. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE
+      // 8. PROCESSA O CONTEÚDO E SALVA IMEDIATAMENTE
       const userMessage = await this.handleIncomingMessageContent(messageData, tenantConfig, contact.id);
 
       if (userMessage) {
@@ -263,7 +294,7 @@ export class WebhookService {
 
         if (contact.botStatus === 'PAUSED') return;
 
-        // 8. LÓGICA DE BUFFER
+        // 9. LÓGICA DE BUFFER
         let triggerNow = false;
         if (messageData.type === 'interactive') triggerNow = true;
 
