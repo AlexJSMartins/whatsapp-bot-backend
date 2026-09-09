@@ -196,10 +196,13 @@ export class WebhookService {
       let currentProductId = existingContact?.currentProductId;
       let mainFunnelExecuted = existingContact?.mainFunnelExecuted || false;
 
+      //  Pega o status atual do bot
+      let botStatusAtual = existingContact?.botStatus || 'ACTIVE';
+
       // =================================================================
-      // 🔄 RESET DE SESSÃO (ESQUECIMENTO APÓS 6 HORAS)
+      // 🔄 RESET DE SESSÃO (ESQUECIMENTO APÓS 4 HORAS)
       // =================================================================
-      const HORAS_RESET = 6; 
+      const HORAS_RESET = 4; // 4 horas para resetar a sessão do contato
       
       if (existingContact?.lastCustomerMessageAt) {
         const ultimaMensagemTempo = new Date(existingContact.lastCustomerMessageAt).getTime();
@@ -214,6 +217,9 @@ export class WebhookService {
           statusSessao = 'WAITING_GEMINI';
           currentProductId = null;
           mainFunnelExecuted = false;
+
+          //  Acorda o bot novamente para o novo dia de atendimento!
+          botStatusAtual = 'ACTIVE';
         }
       }
 
@@ -226,6 +232,7 @@ export class WebhookService {
           name: contactData?.profile?.name || from,
           tenantId: tenantConfig.id,
           status: statusSessao,
+          botStatus: botStatusAtual as any, // Salva o status do bot no banco
           lastCustomerMessageAt: new Date(),
           lastMessageAt: new Date(),
           is24hWindowOpen: true,
@@ -235,6 +242,7 @@ export class WebhookService {
           status: statusSessao,
           currentProductId: currentProductId, 
           mainFunnelExecuted: mainFunnelExecuted,
+          botStatus: botStatusAtual as any, // Atualiza o status do bot
           lastCustomerMessageAt: new Date(), // Renova a janela
           lastMessageAt: new Date(),
           is24hWindowOpen: true,

@@ -30,22 +30,22 @@ export class AiProcessor extends WorkerHost {
     this.logger.log(`[Job ${job.id}] 🤖 Processando IA para o contato: ${conversationState.waId}`);
 
     try {
-     // =================================================================
-      // FILTRO DE MEMÓRIA (CONTEXTO DA IA) - 6 HORAS
       // =================================================================
-      const HORAS_MEMORIA = 6; 
+      // FILTRO DE MEMÓRIA (CONTEXTO DA IA) - 4 HORAS
+      // =================================================================
+      const HORAS_MEMORIA = 6;
       const limiteMemoria = new Date();
       limiteMemoria.setHours(limiteMemoria.getHours() - HORAS_MEMORIA);
 
       // 1. Busca Histórico Recente do Banco para contexto
       const recentMessages = await this.prisma.message.findMany({
-        where: { 
+        where: {
           contactId: conversationId,
           type: { not: 'system_intent' },
-          timestamp: { gte: limiteMemoria } 
+          timestamp: { gte: limiteMemoria }
         },
         orderBy: { timestamp: 'asc' },
-        take: 20, 
+        take: 20,
       });
 
       const historyForGemini: Content[] = [];
@@ -76,7 +76,7 @@ export class AiProcessor extends WorkerHost {
       const timezoneBR = { timeZone: 'America/Sao_Paulo' }; // Trava no horário de Brasília
       const dataFormatada = hoje.toLocaleDateString('pt-BR', timezoneBR);
       const diaDaSemana = hoje.toLocaleDateString('pt-BR', { weekday: 'long', ...timezoneBR });
-      
+
       const contextoTemporal = `\n\n--- INFORMAÇÃO DE SISTEMA ---\nHOJE É: ${diaDaSemana}, dia ${dataFormatada}.\nUse esta data base para calcular qualquer termo como "hoje", "amanhã" ou "próxima semana".`;
 
       let finalSystemPrompt = tenantConfig.geminiPromptTemplate
@@ -107,84 +107,87 @@ export class AiProcessor extends WorkerHost {
         // ORQUESTRAÇÃO HÍBRIDA (GATILHO DE AÇÃO VS RESPOSTA NORMAL)
         // =====================================================================
         if (botResponseText.includes('[ACAO:')) {
-            this.logger.log(`[Job ${job.id}] ⚡ Intenção detectada pelo Gemini. Redirecionando para o n8n...`);
-            
-            // 5a. Não envia pro WhatsApp. Apenas salva no banco como um "Comando de Sistema" para manter o histórico oculto do usuário.
-            const savedMsg = await this.prisma.message.create({
-                data: {
-                  contactId: conversationId,
-                  role: 'MODEL',
-                  body: botResponseText, // Salva a tag inteira para fins de debug
-                  type: 'system_intent', // Um tipo novo só para você saber que foi uma ação
-                  status: 'processed',
-                }
-            });
+          this.logger.log(`[Job ${job.id}] ⚡ Intenção detectada pelo Gemini. Redirecionando para o n8n...`);
 
-            // 5b. Tenta disparar o Webhook do Tenant
-            if (tenantConfig.webhookUrl) {
-                try {
-                    await axios.post(tenantConfig.webhookUrl, {
-                        event: 'ai_action_intent', // Um evento específico para o n8n saber que o Gemini tá pedindo ajuda
-                        tenant: { id: tenantConfig.id, name: tenantConfig.name },
-                        contact: { id: conversationState.id, waId: conversationState.waId, name: conversationState.name },
-                        action_payload: botResponseText, // O n8n vai receber a string "[ACAO:GERAR_PIX] Pedido:..."
-                        timestamp: new Date().toISOString()
-                    }, { timeout: 3000 }); // ⬅️ ADICIONE ISSO AQUI: Desiste em 3 segundos se o n8n estiver fora
-                    this.logger.log(`[Job ${job.id}] ✅ Webhook de Ação disparado para o n8n com sucesso.`);
-                } catch (webhookErr: any) {
-                    this.logger.warn(`[Job ${job.id}] ⚠️ Falha ao disparar webhook de Ação: ${webhookErr.message}`);
-                }
-            } else {
-                this.logger.warn(`[Job ${job.id}] ⚠️ Gemini gerou uma Ação, mas o Tenant não tem webhookUrl configurado!`);
-                // Como não tem n8n para assumir, manda uma mensagem de fallback pro cliente
-                await this.whatsappService.sendTextMessage(
-                    conversationState.waId,
-                    "Um momento, vou transferir você para um de nossos especialistas.",
-                    tenantConfig.metaAccessToken,
-                    tenantConfig.phoneNumberId,
-                );
+          // 5a. Não envia pro WhatsApp. Apenas salva no banco como um "Comando de Sistema" para manter o histórico oculto do usuário.
+          const savedMsg = await this.prisma.message.create({
+            data: {
+              contactId: conversationId,
+              role: 'MODEL',
+              body: botResponseText,
+              type: 'system_intent',
+              status: 'processed',
             }
+          });
 
-            // Atualiza status e notifica o painel admin (mas a mensagem não vai pro Whats)
-            await this.prisma.message.updateMany({
-                where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
-                data: { status: 'respondido' }
-            });
-            this.eventsGateway.emitNewMessage(conversationId, tenantConfig.id, savedMsg);
+          // 5b. Tenta disparar o Webhook do Tenant
+          if (tenantConfig.webhookUrl) {
+            try {
+              await axios.post(tenantConfig.webhookUrl, {
+                event: 'ai_action_intent',
+                tenant: { id: tenantConfig.id, name: tenantConfig.name },
+                contact: { id: conversationState.id, waId: conversationState.waId, name: conversationState.name },
+                action_payload: botResponseText,
+                timestamp: new Date().toISOString()
+              }, { timeout: 3000 });
+              this.logger.log(`[Job ${job.id}] ✅ Webhook de Ação disparado para o n8n com sucesso.`);
+            } catch (webhookErr: any) {
+              this.logger.warn(`[Job ${job.id}] ⚠️ Falha ao disparar webhook de Ação: ${webhookErr.message}`);
+            }
+          } else {
+            this.logger.warn(`[Job ${job.id}] ⚠️ Gemini gerou uma Ação, mas o Tenant não tem webhookUrl configurado!`);
+            await this.whatsappService.sendTextMessage(
+              conversationState.waId,
+              "Um momento, vou transferir você para um de nossos especialistas.",
+              tenantConfig.metaAccessToken,
+              tenantConfig.phoneNumberId,
+            );
+          }
+
+          // Atualiza status e notifica o painel admin 
+          await this.prisma.message.updateMany({
+            where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
+            data: { status: 'respondido' }
+          });
+
+          // 👇 CORREÇÃO 1: Ordem invertida ajustada (Tenant primeiro, depois Conversation)
+          this.eventsGateway.emitNewMessage(tenantConfig.id, conversationId, savedMsg);
 
         } else {
-            // 5c. FLUXO NORMAL (Sem Ação) - O Gemini apenas conversou
-            this.logger.log(`[Job ${job.id}] 💬 Conversa normal. Enviando para o WhatsApp...`);
-            
-            await this.whatsappService.sendTextMessage(
-                conversationState.waId,
-                botResponseText,
-                tenantConfig.metaAccessToken,
-                tenantConfig.phoneNumberId,
-            );
+          // 5c. FLUXO NORMAL (Sem Ação) - O Gemini apenas conversou
+          this.logger.log(`[Job ${job.id}] 💬 Conversa normal. Enviando para o WhatsApp...`);
 
-            const savedMsg = await this.prisma.message.create({
-                data: {
-                  contactId: conversationId,
-                  role: 'MODEL',
-                  body: botResponseText,
-                  type: 'text',
-                  status: 'sent',
-                }
-            });
+          await this.whatsappService.sendTextMessage(
+            conversationState.waId,
+            botResponseText,
+            tenantConfig.metaAccessToken,
+            tenantConfig.phoneNumberId,
+          );
 
-            await this.prisma.message.updateMany({
-                where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
-                data: { status: 'respondido' }
-            });
+          const savedMsg = await this.prisma.message.create({
+            data: {
+              contactId: conversationId,
+              role: 'MODEL',
+              body: botResponseText,
+              type: 'text',
+              status: 'sent',
+            }
+          });
 
-            this.eventsGateway.emitNewMessage(conversationId, tenantConfig.id, savedMsg);
-            this.eventsGateway.emitContactUpdate({
-                id: conversationId,
-                tenantId: tenantConfig.id,
-                lastMessageAt: new Date(),
-            });
-            this.logger.log(`[Job ${job.id}] ✅ Resposta da IA enviada com sucesso.`);
+          await this.prisma.message.updateMany({
+            where: { contactId: conversationId, role: 'USER', status: { not: 'respondido' } },
+            data: { status: 'respondido' }
+          });
+
+          // 👇 CORREÇÃO 2: Ordem invertida ajustada (Tenant primeiro, depois Conversation)
+          this.eventsGateway.emitNewMessage(tenantConfig.id, conversationId, savedMsg);
+
+          this.eventsGateway.emitContactUpdate({
+            id: conversationId,
+            tenantId: tenantConfig.id,
+            lastMessageAt: new Date(),
+          });
+          this.logger.log(`[Job ${job.id}] ✅ Resposta da IA enviada com sucesso.`);
         }
         // =====================================================================
       }
@@ -195,28 +198,39 @@ export class AiProcessor extends WorkerHost {
       throw error;
     }
   }
-// ====================================================================
-//  EVENTO DE FALHA DEFINITIVA (QUANDO O JOB ATINGE O LIMITE DE TENTATIVAS)
-// ====================================================================
+  // ====================================================================
+  //  EVENTO DE FALHA DEFINITIVA (QUANDO O JOB ATINGE O LIMITE DE TENTATIVAS)
+  // ====================================================================
+
   @OnWorkerEvent('failed')
   async onFailed(job: Job, error: Error) {
-    this.logger.error(`Job ${job.id} falhou definitivamente: ${error.message}`);
-    
+    // 1. Só dispara o aviso de emergência se o BullMQ esgotar TODAS as tentativas
+    if (job.attemptsMade < job.opts.attempts!) {
+      this.logger.warn(`Job ${job.id} falhou na tentativa ${job.attemptsMade}. O sistema vai tentar novamente em instantes...`);
+      return; // Sai da função e não manda mensagem
+    }
+
+    this.logger.error(`Job ${job.id} falhou DEFINITIVAMENTE após ${job.attemptsMade} tentativas: ${error.message}`);
+
     const { tenantConfig, conversationState } = job.data;
     const contactId = conversationState.id;
 
-    // 1. Envia uma mensagem humanizada avisando o cliente
-    await this.whatsappService.sendTextMessage(
-      conversationState.waId,
-      "Nosso assistente virtual está passando por uma instabilidade momentânea. 🤖\n\nVou transferir você para um dos nossos atendentes humanos dar continuidade ao seu atendimento, um momento!",
-      tenantConfig.metaAccessToken,
-      tenantConfig.phoneNumberId
-    );
+    // 2. Envia a mensagem humanizada APENAS UMA VEZ
+    try {
+      await this.whatsappService.sendTextMessage(
+        conversationState.waId,
+        "Nosso assistente virtual está passando por uma instabilidade momentânea. 🤖\n\nVou transferir você para um dos nossos especialistas dar continuidade ao seu atendimento, um momento!",
+        tenantConfig.metaAccessToken,
+        tenantConfig.phoneNumberId
+      );
+    } catch (whatsErr: any) {
+      this.logger.error('Erro ao enviar mensagem de fallback:', whatsErr.message);
+    }
 
-    // 2. Muda o status do contato no banco de dados para pausado para desativar a IA
+    // 3. Muda o status do contato no banco de dados para pausado
     await this.prisma.contact.update({
       where: { id: contactId },
-      data: { botStatus: 'PAUSED' } // Evita que a IA processe mensagens futuras[cite: 1]
+      data: { botStatus: 'PAUSED' }
     });
   }
 }

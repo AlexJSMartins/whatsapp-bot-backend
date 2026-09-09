@@ -31,6 +31,7 @@ import { AsaasModule } from './asaas/asaas.module';
 import { CheckoutController } from './payment/checkout.controller';
 import { CheckoutService } from './payment/checkout.service';
 import { AsaasWebhookController } from './payment/asaas-webhook.controller';
+import { ScheduleModule } from 'node_modules/@nestjs/schedule/dist';
 
 @Module({
   imports: [
@@ -49,6 +50,9 @@ import { AsaasWebhookController } from './payment/asaas-webhook.controller';
         },
       }),
     }),
+    // Configuração do ScheduleModule para habilitar tarefas agendadas
+    ScheduleModule.forRoot(),
+
     PrismaModule,
     TenantModule,
     UserModule,
