@@ -6,6 +6,7 @@ A API foi projetada para ser consumida por:
 
 * 🌐 **Frontend Web (React + Vite)**
 * 📱 **Aplicativo Mobile (Flutter)**
+* ⚙️ **Automações Externas (n8n)**
 
 ---
 
@@ -53,11 +54,13 @@ src/
   * `JwtStrategy` (proteção de rotas)
 * Tokens JWT com validade de **7 dias**
 
-### Funcionalidades
+Funcionalidades
 
-* Cadastro de usuário + tenant (multi-tenant)
-* Login autenticado
-* Rota protegida de perfil
+  *  Cadastro de usuário + tenant (multi-tenant) com provisionamento automático via Webhook
+
+  *  Kill Switch de Inadimplência: Bloqueio automático de rotas protegidas se o plano do Tenant expirar (OVERDUE) ou for cancelado (CANCELED).
+
+  *  Rota protegida de perfil e regeneração de chaves de API
 
 ### Rotas principais
 
@@ -77,6 +80,7 @@ Toda a aplicação é **multi-tenant**, garantindo isolamento de dados:
 * Cada usuário pertence a um **tenant**
 * Todas as consultas sensíveis utilizam `tenantId`
 * JWT carrega `tenantId` automaticamente
+* Limites Dinâmicos por Plano: Controle de limite de bots (maxBots) e liberação de integração com n8n (hasAutomation) baseados na assinatura do cliente.
 
 Isso permite que múltiplas empresas utilizem a plataforma simultaneamente.
 
@@ -93,6 +97,7 @@ Módulo responsável pelo gerenciamento de contatos do WhatsApp.
 * Atualizar dados do contato
 * Remover contato
 * Gerenciamento de **tags** (add / remove)
+* Amnésia de Contexto (Reset): O status do contato é limpo (sai do funil de vendas e volta para WAITING_GEMINI) automaticamente caso a última mensagem tenha ocorrido há mais de 6 horas, garantindo um novo atendimento limpo no dia seguinte.
 
 ### Rotas
 
@@ -107,25 +112,22 @@ PATCH  /contact/:id/tags
 
 ---
 
-## 💬 Mensagens
+💬 Mensagens e Retenção de Dados
 
-Responsável pelo histórico e persistência de mensagens.
+Responsável pelo histórico e persistência de interações.
+Funcionalidades
 
-### Funcionalidades
+    Criar mensagens (texto, mídia, documentos, áudio, templates)
 
-* Criar mensagens (texto, mídia, documentos, áudio)
-* Listar mensagens por contato
-* Atualizar status da mensagem
-* Remover mensagens
+    Listar mensagens por contato
 
-Cada mensagem armazena:
+    Atualizar status da mensagem (sent, delivered, read, failed) em tempo real via WebSockets.
 
-* Conteúdo
-* Tipo
-* Papel (bot ou humano)
-* Status de entrega
-* Metadados de mídia
+    Limpeza Automática (Cron Job): Um job noturno (@nestjs/schedule) varre o banco de dados diariamente para otimizar performance e adequação à LGPD, excluindo:
 
+        Mensagens mais velhas que 30 dias.
+
+        Cache de Webhooks processados (Idempotência) mais velhos que 7 dias.
 ---
 
 ## 🤖 Bot Actions (Atendimento Humano e Bot)
@@ -134,11 +136,15 @@ Módulo responsável pelas ações do bot e atendimento humano.
 
 ### Funcionalidades
 
-* Marcar mensagens como lidas
-* Listar contatos ativos
-* Enviar mensagens manuais
-* Alterar status de atendimento
-* Atualizar tags do contato
+Funcionalidades
+
+    Marcar mensagens como lidas
+
+    Enviar mensagens manuais (protegidas por validação de pagamento e janela de 24h)
+
+    Alternar status de atendimento (ACTIVE vs PAUSED)
+
+    Rotas de API externas (x-api-key) para automações do n8n enviarem textos, mídias e templates dinâmicos.
 
 ### Rotas
 
@@ -220,17 +226,18 @@ Notificações incluem:
 
 ---
 
-## 💳 Pagamentos - Webhook Kiwify
+💳 Pagamentos e Assinaturas (Asaas & Kiwify)
 
-Endpoint responsável por receber webhooks da **Kiwify**.
+Endpoints unificados para gestão financeira do SaaS.
+Funcionalidades (Webhooks)
 
-### Funcionalidades
+    Recebimento e validação de Webhooks da Kiwify e do Asaas.
 
-* Validação de token de segurança
-* Criação automática de usuário
-* Associação ao tenant
-* Envio de email transacional
+    Criação de clientes, geração de assinaturas (asaasSubscriptionId) e renovações.
 
+    Liberação automatizada de acessos via banco de dados baseado no status paid.
+
+    Bloqueio imediato (OVERDUE, CANCELED ou BANNED) em caso de atrasos, chargebacks ou fraudes.
 ### Rota
 
 ```
@@ -263,16 +270,25 @@ Utiliza **Socket.IO (NestJS Gateway)** para:
 
 ## 🛠️ Tecnologias Utilizadas
 
-* **Node.js**
-* **NestJS**
-* **TypeScript**
-* **Prisma ORM**
-* **JWT / Passport**
-* **WhatsApp Cloud API**
-* **Google Gemini AI**
-* **Firebase Cloud Messaging**
-* **Socket.IO**
-* **FTP (HostGator)**
+Node.js + NestJS
+
+TypeScript
+
+Prisma ORM (PostgreSQL)
+
+BullMQ + Redis (Filas de processamento)
+
+Cloudflare R2 (Storage S3)
+
+WhatsApp Cloud API
+
+Google Gemini AI
+
+Firebase Cloud Messaging
+
+Socket.IO
+
+NestJS Schedule (Cron Jobs)
 
 ---
 

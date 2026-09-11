@@ -10,7 +10,7 @@ export class EmailService implements OnModuleInit {
     this.transporter = nodemailer.createTransport({
       host: process.env.EMAIL_HOST,
       port: Number(process.env.EMAIL_PORT),
-      secure: false,
+      secure: true, // true for 465, false for other ports
       auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS,
@@ -31,9 +31,9 @@ export class EmailService implements OnModuleInit {
     // Verifica a conexão com o servidor SMTP do Umbler
    try {
       await this.transporter.verify();
-      // console.log('✅ Conexão SMTP com a Umbler estabelecida com sucesso!');
+      // console.log('✅ Conexão SMTP com o provedor estabelecida com sucesso!');
     } catch (error) {
-      console.error('❌ SMTP ERROR - Falha ao conectar na Umbler:', error);
+      console.error('❌ SMTP ERROR - Falha ao conectar no provedor:', error);
     }
   }
 
