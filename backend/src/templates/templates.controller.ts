@@ -17,24 +17,29 @@ export class TemplatesController {
 
   // 1. Criar Rascunho (DRAFT) com suporte a arquivo
   @Post()
-  @UseInterceptors(FileInterceptor('file')) // Prepara para interceptar o upload
+  @UseInterceptors(FileInterceptor('file', {
+    limits: { fileSize: 50 * 1024 * 1024 } // ⬅️ Aumenta o limite interno do NestJS para 50MB
+  }))
   async create(
     @Req() req, 
-    @Body() body: any,
+    @Body('name') name: string,
+    @Body('category') category: string,
+    @Body('language') language: string,
+    @Body('components') componentsString: string,
     @UploadedFile() file?: Express.Multer.File
   ) {
     const tenantId = req.user.tenantId; 
 
-    // Como os dados vêm via FormData (multipart), os components chegam como string JSON
+    if (!name || !componentsString) {
+      throw new BadRequestException('Nome e componentes são obrigatórios.');
+    }
+
+    // Como os dados vêm via FormData, extraímos do formato String para Array
     let parsedComponents: any[] = [];
-    if (typeof body.components === 'string') {
-      try {
-        parsedComponents = JSON.parse(body.components);
-      } catch (e) {
-        throw new BadRequestException('O formato de components é inválido.');
-      }
-    } else {
-      parsedComponents = body.components || [];
+    try {
+      parsedComponents = JSON.parse(componentsString);
+    } catch (e) {
+      throw new BadRequestException('O formato de components é inválido.');
     }
 
     // Se o usuário anexou mídia, faz upload e salva a URL no componente HEADER
@@ -43,18 +48,19 @@ export class TemplatesController {
       const header = parsedComponents.find((c: any) => c.type === 'HEADER');
       
       if (header && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(header.format)) {
-        header.exampleMediaUrl = publicUrl; // Propriedade nova para guardar a URL real
+        header.exampleMediaUrl = publicUrl; // Guarda a URL real
       }
     }
 
     const createTemplateDto = {
-      name: body.name,
-      category: body.category,
-      language: body.language,
+      name: name,
+      category: category,
+      language: language,
       components: parsedComponents,
     };
 
-    return this.templatesService.create(tenantId, createTemplateDto);
+    // Usamos 'as any' para contornar a validação estrita do DTO na passagem de parâmetros
+    return this.templatesService.create(tenantId, createTemplateDto as any);
   }
 
   // 2. Listar Todos
