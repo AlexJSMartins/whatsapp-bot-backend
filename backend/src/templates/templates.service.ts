@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateTemplateDto } from './dto/create-template.dto';
 import { firstValueFrom } from 'rxjs';
 import { TemplateCategory, TemplateStatus } from '@prisma/client';
+import axios from 'axios';
 
 @Injectable()
 export class TemplatesService {
@@ -132,7 +133,7 @@ export class TemplatesService {
       throw new ForbiddenException('Tenant sem WhatsApp conectado.');
     }
 
-    const payload = this.buildMetaPayload(template);
+    const payload = await this.buildMetaPayload(template, session);
 
     const url = `https://graph.facebook.com/${this.META_API_VERSION}/${session.wabaId}/message_templates`;
 
@@ -181,8 +182,9 @@ export class TemplatesService {
   // ======================================================
   // BUILDER META COM EXAMPLES
   // ======================================================
-  private buildMetaPayload(template: any) {
+  private async buildMetaPayload(template: any, session: any){
     const components: any[] = [];
+    const appId = process.env.META_APP_ID;
 
     for (const c of template.components) {
       const component: any = { type: c.type };
@@ -197,11 +199,17 @@ export class TemplatesService {
             component.example = { header_text: ['Exemplo'] };
           }
         } else {
-          // Mídia: precisa enviar URL de exemplo
-          component.example = {
-            header_url: [this.getExampleMediaUrl(component.format)],
-          };
-        }
+        // MÍDIA COM APROVAÇÃO BLINDADA
+        if (!appId) throw new BadRequestException('Configure o META_APP_ID no backend.');
+        
+        // Pega a URL do arquivo subido ou a padrão de fallback
+        const mediaUrl = c.exampleMediaUrl || this.getExampleMediaUrl(component.format);
+        
+        // Transforma URL pública em Handle da Meta
+        const handle = await this.getMediaHandle(mediaUrl, appId, session.accessToken);
+        
+        component.example = { header_handle: [handle] };
+      }
         components.push(component);
       }
 
@@ -282,6 +290,34 @@ export class TemplatesService {
     return examples[format] || examples.IMAGE;
   }
 
+
+  private async getMediaHandle(fileUrl: string, appId: string, accessToken: string): Promise<string> {
+  try {
+    // Baixa o arquivo do seu R2 para a memória do Node
+    const fileRes = await axios.get(fileUrl, { responseType: 'arraybuffer' });
+    const buffer = Buffer.from(fileRes.data);
+    const mimeType = fileRes.headers['content-type'];
+    
+    // 1. Inicia Sessão de Upload na Meta
+    const sessionUrl = `https://graph.facebook.com/${this.META_API_VERSION}/${appId}/uploads?file_length=${buffer.length}&file_type=${mimeType}`;
+    const sessionRes = await firstValueFrom(
+      this.httpService.post(sessionUrl, {}, { headers: { Authorization: `Bearer ${accessToken}` } })
+    );
+    
+    // 2. Faz o upload dos bytes reais
+    const uploadUrl = `https://graph.facebook.com/${this.META_API_VERSION}/${sessionRes.data.id}`;
+    const uploadRes = await firstValueFrom(
+      this.httpService.post(uploadUrl, buffer, {
+        headers: { Authorization: `OAuth ${accessToken}`, file_offset: 0 }
+      })
+    );
+    
+    return uploadRes.data.h; // O "handle" gerado
+  } catch (error: any) {
+    this.logger.error('Erro Resumable API Meta:', error.response?.data || error.message);
+    throw new BadRequestException('Falha ao enviar arquivo de exemplo para a Meta.');
+  }
+}
  
  // ======================================================
   // SYNC MANUAL PARA BUSCAR DA API STATUS ATUAL DO TEMPLATE
