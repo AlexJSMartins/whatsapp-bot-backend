@@ -150,7 +150,7 @@ export class AiProcessor extends WorkerHost {
             data: { status: 'respondido' }
           });
 
-          // 👇 CORREÇÃO 1: Ordem invertida ajustada (Tenant primeiro, depois Conversation)
+          // Ordem correta (Tenant primeiro, depois Conversation)
           this.eventsGateway.emitNewMessage(tenantConfig.id, conversationId, savedMsg);
 
         } else {
@@ -179,7 +179,7 @@ export class AiProcessor extends WorkerHost {
             data: { status: 'respondido' }
           });
 
-          // 👇 CORREÇÃO 2: Ordem invertida ajustada (Tenant primeiro, depois Conversation)
+          // Ordem correta (Tenant primeiro, depois Conversation)
           this.eventsGateway.emitNewMessage(tenantConfig.id, conversationId, savedMsg);
 
           this.eventsGateway.emitContactUpdate({

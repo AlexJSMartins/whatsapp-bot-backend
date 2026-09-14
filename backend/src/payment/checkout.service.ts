@@ -105,8 +105,8 @@ export class CheckoutService {
       };
 
       if (dto.billingType === 'PIX' || dto.billingType === 'BOLETO') {
-        // Dá um "respiro" de 1.5s para os servidores do Asaas gerarem a cobrança vinculada
-        await new Promise(resolve => setTimeout(resolve, 1500));
+        // Dá um "respiro" de 5s para os servidores do Asaas gerarem a cobrança vinculada
+        await new Promise(resolve => setTimeout(resolve, 5000));
         
         // REQUISITO: Você precisa ter adicionado a função getSubscriptionPaymentInfo no AsaasService!
         const info = await this.asaasService.getSubscriptionPaymentInfo(subscription.id);
