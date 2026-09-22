@@ -44,7 +44,8 @@ export class AdminController {
             geminiPromptTemplate: true,
             webhookUrl: true,
             geminiApiKey: true,
-            apiKey: true // A Chave Mestra do cliente (para copiar pro n8n)
+            apiKey: true, // A Chave Mestra do cliente (para copiar pro n8n)
+            n8nWebhookToken: true
           }
         }
       },
@@ -101,6 +102,7 @@ export class AdminController {
       geminiPromptTemplate?: string; 
       webhookUrl?: string; 
       geminiApiKey?: string;
+      n8nWebhookToken?: string;
     },
     @Headers('painel-adm') secret: string // 🔒 Proteção Admin
   ) {
@@ -111,7 +113,8 @@ export class AdminController {
       data: {
         geminiPromptTemplate: body.geminiPromptTemplate,
         webhookUrl: body.webhookUrl,
-        geminiApiKey: body.geminiApiKey
+        geminiApiKey: body.geminiApiKey,
+        n8nWebhookToken: body.n8nWebhookToken
       }
     });
   }

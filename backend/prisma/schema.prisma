@@ -87,7 +87,8 @@ model Tenant {
 
   // --- INTEGRAÇÃO E AUTOMAÇÃO (n8n / API) ---
   webhookUrl           String?  @map("webhook_url")
-  apiKey               String?  @unique @default(uuid()) @map("api_key") // Chave única de acesso à API
+  apiKey               String?  @unique @default(uuid()) @map("api_key") // Chave única para enviar mensagem via n8n
+  n8nWebhookToken String?  @map("n8n_webhook_token") // Chave unica para acesso ao webhook do n8n
 
   // --- CONTROLE FINANCEIRO / SAAS ---
   status               String   @default("TRIAL") 

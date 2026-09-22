@@ -46,4 +46,8 @@ export class CreateTenantDto {
   @IsString()
   @IsOptional()
   apiKey?: string;
+
+  @IsString()
+  @IsOptional()
+  n8nWebhookToken?: string;
 }
