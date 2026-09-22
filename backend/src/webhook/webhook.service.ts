@@ -23,6 +23,7 @@ type TenantConfig = Tenant & {
   metaAccessToken?: string;
   metaVerifyToken?: string;
   webhookUrl?: string | null; // URL do webhook n8n
+  n8nWebhookToken?: string | null; // Token de autenticação do n8n
 };
 
 type ConversationState = Contact & { messages?: Message[] };
@@ -181,7 +182,8 @@ export class WebhookService {
         ...tenantData,
         phoneNumberId: session.phoneNumberId,
         metaAccessToken: systemToken, // Usa o token do sistema para chamadas de mídia
-        metaVerifyToken: session.verifyToken ?? undefined
+        metaVerifyToken: session.verifyToken ?? undefined,
+        n8nWebhookToken: tenantData.n8nWebhookToken // Injeta o token do n8n se existir
       };
 
       const bufferKey = `${tenantConfig.id}_${from}`;
@@ -797,7 +799,12 @@ export class WebhookService {
         contact: { id: contact.id, waId: contact.waId, name: contact.name, tags: contact.tags },
         message: { type: messagePayload.type, text: messagePayload.text, mediaUrl: messagePayload.mediaUrl },
         timestamp: new Date().toISOString()
-      }, { timeout: 3000 }); // Desiste em 3 segundos se o n8n estiver fora
+      }, { timeout: 3000,// Desiste em 3 segundos se o n8n estiver fora
+        
+        headers: {
+          'x-n8n-token': tenantConfig.n8nWebhookToken // Cabeçalho de autenticação do n8n
+        }
+       }); 
 
     } catch (error: any) {
       this.logger.warn(`[n8n] Falha ao disparar webhook (n8n pode estar offline). Seguindo fluxo normal.`);

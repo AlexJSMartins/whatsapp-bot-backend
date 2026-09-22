@@ -129,7 +129,12 @@ export class AiProcessor extends WorkerHost {
                 contact: { id: conversationState.id, waId: conversationState.waId, name: conversationState.name },
                 action_payload: botResponseText,
                 timestamp: new Date().toISOString()
-              }, { timeout: 3000 });
+              }, { timeout: 3000, // Desiste em 3 segundos se o n8n estiver fora
+
+                headers: {
+                  'x-n8n-token': tenantConfig.n8nWebhookToken // Cabeçalho de autenticação do n8n
+                }
+               });
               this.logger.log(`[Job ${job.id}] ✅ Webhook de Ação disparado para o n8n com sucesso.`);
             } catch (webhookErr: any) {
               this.logger.warn(`[Job ${job.id}] ⚠️ Falha ao disparar webhook de Ação: ${webhookErr.message}`);
