@@ -31,9 +31,9 @@ export class AiProcessor extends WorkerHost {
 
     try {
       // =================================================================
-      // FILTRO DE MEMÓRIA (CONTEXTO DA IA) - 4 HORAS
+      // FILTRO DE MEMÓRIA (CONTEXTO DA IA) - 24 HORAS
       // =================================================================
-      const HORAS_MEMORIA = 6;
+      const HORAS_MEMORIA = 24; // Quantas horas de histórico a IA deve considerar para contexto
       const limiteMemoria = new Date();
       limiteMemoria.setHours(limiteMemoria.getHours() - HORAS_MEMORIA);
 

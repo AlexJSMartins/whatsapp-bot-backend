@@ -13,6 +13,7 @@ import { Express } from 'express';
 import axios from 'axios';
 import { Queue } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
+//import { TypebotService } from '../typebot/typebot.service';
 
 
 // =======================================================
@@ -52,6 +53,7 @@ export class WebhookService {
     private whatsappService: WhatsappService,
     private eventsGateway: EventsGateway,
     private notificationService: NotificationService,
+    //private typebotService: TypebotService,
   ) { }
 
   // =================================================================
@@ -204,7 +206,7 @@ export class WebhookService {
       // =================================================================
       // 🔄 RESET DE SESSÃO (ESQUECIMENTO APÓS 4 HORAS)
       // =================================================================
-      const HORAS_RESET = 4; // 4 horas para resetar a sessão do contato
+      const HORAS_RESET = 24; // 24 horas para resetar a sessão do contato
       
       if (existingContact?.lastCustomerMessageAt) {
         const ultimaMensagemTempo = new Date(existingContact.lastCustomerMessageAt).getTime();
@@ -556,6 +558,17 @@ export class WebhookService {
           actionTaken = true;
         }
       }
+
+      // Typebot Integration (Step 3.5)
+      /* if (!actionTaken && product && product.typebotId) {
+        this.logger.log(`[Typebot] Iniciando processamento Typebot para contato ${conversationId}`);
+        const handled = await this.typebotService.processMessage(tenantConfig, conversationState, userMessage.text);
+        if (handled) {
+          this.logger.log(`[Typebot] Mensagem tratada pelo Typebot para contato ${conversationId}. Abortando Gemini.`);
+          await markReadSuccess();
+          return;
+        }
+      } */
 
       // 4. INTEGRAÇÃO COM FILA DE IA (O que mudou)
       if (!actionTaken) {
