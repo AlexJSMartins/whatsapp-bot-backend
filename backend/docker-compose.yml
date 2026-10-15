@@ -9,7 +9,7 @@ services:
     container_name: superfacilita-db
     restart: always
     ports:
-      - "127.0.0.1:5432:5432" # Blindado localmente na porta padrão
+      - "127.0.0.1:5433:5432" # Blindado localmente na porta alternativa 5433 localhost na vps a porta 5432
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -25,9 +25,67 @@ services:
     container_name: redis-superfacilita
     restart: always
     ports:
-      - "127.0.0.1:6379:6379" # Blindado localmente na porta padrão
+      - "127.0.0.1:6378:6379" # Blindado localmente na porta alternativa 6378
     volumes:
       - redis_data:/data
+
+
+  # ==========================================
+  # TYPEBOT (Construtor Visual e Visualizador)
+  # ==========================================
+  typebot-builder:
+    image: baptistearno/typebot-builder:latest
+    container_name: typebot-builder
+    restart: always
+    ports:
+      - "127.0.0.1:8080:3000"
+    environment:
+      - DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?schema=typebot
+      - NEXTAUTH_URL=${TYPEBOT_BUILDER_URL}
+      - NEXT_PUBLIC_VIEWER_URL=${TYPEBOT_VIEWER_URL}
+      - ENCRYPTION_SECRET=${TYPEBOT_ENCRYPTION_SECRET}
+      - ADMIN_EMAIL=${TYPEBOT_ADMIN_EMAIL}
+      # --- CONFIGURAÇÕES SMTP ---
+      - SMTP_HOST=${TYPEBOT_SMTP_HOST}
+      - SMTP_PORT=${TYPEBOT_SMTP_PORT}
+      - SMTP_USERNAME=${TYPEBOT_SMTP_USER}
+      - SMTP_PASSWORD=${TYPEBOT_SMTP_PASS}
+      - NEXT_PUBLIC_SMTP_FROM=${TYPEBOT_SMTP_FROM}
+
+      # ==========================================
+      # ARMAZENAMENTO DE MÍDIAS (S3 / R2)
+      # ==========================================
+      - S3_ACCESS_KEY=${R2_ACCESS_KEY_ID_typebot}
+      - S3_SECRET_KEY=${R2_SECRET_ACCESS_KEY_typebot}
+      - S3_BUCKET=${R2_BUCKET_NAME_typebot}
+      - S3_ENDPOINT=${R2_ACCOUNT_ID_typebot}
+      - S3_PORT=443
+      - S3_SSL=true
+      - S3_PUBLIC_CUSTOM_DOMAIN=${R2_PUBLIC_URL_typebot}
+    depends_on:
+      - postgres
+
+  typebot-viewer:
+    image: baptistearno/typebot-viewer:latest
+    container_name: typebot-viewer
+    restart: always
+    ports:
+      - "127.0.0.1:8081:3000"
+    environment:
+      - DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}?schema=typebot
+      - NEXTAUTH_URL=${TYPEBOT_VIEWER_URL}
+      - NEXT_PUBLIC_VIEWER_URL=${TYPEBOT_VIEWER_URL}
+      - ENCRYPTION_SECRET=${TYPEBOT_ENCRYPTION_SECRET}
+      # Configuração S3 para o Viewer entregar mídias
+      - S3_ACCESS_KEY=${R2_ACCESS_KEY_ID_typebot}
+      - S3_SECRET_KEY=${R2_SECRET_ACCESS_KEY_typebot}
+      - S3_BUCKET=${R2_BUCKET_NAME_typebot}
+      - S3_ENDPOINT=${R2_ACCOUNT_ID_typebot}
+      - S3_PORT=443
+      - S3_SSL=true
+      - S3_PUBLIC_CUSTOM_DOMAIN=${R2_PUBLIC_URL_typebot}
+    depends_on:
+      - postgres
 
 volumes:
   postgres_data:

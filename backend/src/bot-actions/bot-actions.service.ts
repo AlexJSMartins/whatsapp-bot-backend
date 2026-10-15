@@ -341,12 +341,12 @@ export class BotActionsService {
       token, 
     );
 
-    // 2. Upload HostGator para salvar no histórico
+    // 2. Upload r2 cloud para salvar no histórico
     let publicUrlForHistory: string;
     try {
       publicUrlForHistory = await this.storageService.uploadFile(file);
     } catch (storageError) {
-      console.error(`[Histórico] Falha no upload para HostGator:`, storageError);
+      console.error(`[Histórico] Falha no upload para r2 Cloud:`, storageError);
       publicUrlForHistory = '';
     }
 

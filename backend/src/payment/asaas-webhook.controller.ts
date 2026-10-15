@@ -1,6 +1,7 @@
 import { Controller, Post, Body, Headers, UnauthorizedException, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
+import { MetaCapiService } from './meta-capi.service';
 
 @Controller('webhook/asaas')
 export class AsaasWebhookController {
@@ -8,7 +9,8 @@ export class AsaasWebhookController {
 
   constructor(
     private prisma: PrismaService,
-    private emailService: EmailService
+    private emailService: EmailService,
+    private metaCapiService: MetaCapiService
   ) {}
 
   @Post()
@@ -83,7 +85,17 @@ export class AsaasWebhookController {
           if (mainUser) {
              // Como a senha foi definida no front-end, podemos apenas enviar uma mensagem genérica de boas-vindas
              await this.emailService.sendWelcomeEmail(mainUser.email, mainUser.name, 'A senha que você cadastrou no momento da compra');
-          }
+
+
+          //DISPARO PARA A API DE CONVERSÕES DA META (CAPI)
+         // Usamos o ID do pagamento do Asaas (payment.id) como event_id único.
+         await this.metaCapiService.sendPurchaseEvent(
+           mainUser.email,
+           Number(plan.price),
+           'BRL',
+           payment.id 
+         );
+      }
 
        } else {
           this.logger.error(`Plano com ID ${planId} não encontrado ao confirmar pagamento.`);

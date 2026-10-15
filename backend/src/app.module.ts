@@ -28,10 +28,12 @@ import { EmailModule } from './email/email.module';
 import { AgreementsModule } from './agreements/agreements.module';
 import { PrintersModule } from './printers/printers.module';
 import { AsaasModule } from './asaas/asaas.module';
+import { TypebotModule } from './typebot/typebot.module';
 import { CheckoutController } from './payment/checkout.controller';
 import { CheckoutService } from './payment/checkout.service';
 import { AsaasWebhookController } from './payment/asaas-webhook.controller';
 import { ScheduleModule } from 'node_modules/@nestjs/schedule/dist';
+import { MetaCapiService } from './payment/meta-capi.service';
 
 @Module({
   imports: [
@@ -74,8 +76,9 @@ import { ScheduleModule } from 'node_modules/@nestjs/schedule/dist';
     AgreementsModule,
     PrintersModule,
     AsaasModule,
+    TypebotModule,
   ],
   controllers: [AppController, KiwifyController, AdminController, CheckoutController, AsaasWebhookController],
-  providers: [AppService, PrismaService, CheckoutService],
+  providers: [AppService, PrismaService, CheckoutService, MetaCapiService], // Adicione MetaCapiService e EmailService aqui
 })
 export class AppModule { }

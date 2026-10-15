@@ -7,6 +7,8 @@ import { PrismaModule } from 'src/prisma/prisma.module';
 import { EventsModule } from 'src/events/events.module';
 import { BullModule } from '@nestjs/bullmq';
 import { AiProcessor } from './ai.processor';
+import { NotificationModule } from 'src/notification/notification.module';
+import { TypebotModule } from 'src/typebot/typebot.module';
 
 @Module({
   imports: [
@@ -16,8 +18,11 @@ import { AiProcessor } from './ai.processor';
     UtilsModule,
     PrismaModule,
     EventsModule,
+    NotificationModule,
+    TypebotModule,
   ],
   controllers: [WebhookController],
   providers: [WebhookService, AiProcessor],
+  exports: [WebhookService],
 })
 export class WebhookModule {}
