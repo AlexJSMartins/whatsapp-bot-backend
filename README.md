@@ -405,6 +405,7 @@ Desenvolvido por **Alex Soares**
 [![Site](https://img.shields.io/badge/Site-alexsoares.tech-0A66C2?style=for-the-badge&logo=googlechrome&logoColor=white)](https://alexsoares.tech)
 [![Site](https://img.shields.io/badge/Site-superfacilitachat.com-0A66C2?style=for-the-badge&logo=googlechrome&logoColor=orange)](https://superfacilitachat.com)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Perfil-0077B5?style=for-the-badge&logo=linkedin&logoColor=white)](https://linkedin.com/in/alexjsmartins)
+[![Google Play](https://img.shields.io/badge/Google_Play-Baixar_App-01875F?style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=br.com.portfolioalex.botwhats)
 
 | Canal | Contato |
 | :--- | :--- |
@@ -413,6 +414,7 @@ Desenvolvido por **Alex Soares**
 | **📱 Telefone / WhatsApp** | `+55 (17) 99109-3927` |
 | **🌐 Site** | `https://alexsoares.tech` |
 | **💼 LinkedIn** | `https://linkedin.com/in/alexjsmartins` |
+| **▶️ App Android (Play Store)** | `https://play.google.com/store/apps/details?id=br.com.portfolioalex.botwhats` |
 
 ---
 
