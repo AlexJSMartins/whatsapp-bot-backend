@@ -53,7 +53,7 @@ export class MetaCapiService {
       await axios.post(url, payload, {
         params: { access_token: this.accessToken },
       });
-      this.logger.log(`🎯 Meta CAPI: Evento 'Purchase' (R$ ${value}) enviado com sucesso! EventID: ${eventId}`);
+      //this.logger.log(`🎯 Meta CAPI: Evento 'Purchase' (R$ ${value}) enviado com sucesso! EventID: ${eventId}`);
     } catch (error: any) {
       this.logger.error(`❌ Erro na Meta CAPI: ${error.response?.data?.error?.message || error.message}`);
     }

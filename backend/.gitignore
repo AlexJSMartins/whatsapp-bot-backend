@@ -1,25 +1,35 @@
-# compiled output
+Compiled output
+
 /dist
 /node_modules
 /build
+*.tsbuildinfo
+.eslintcache
 
-# Logs
+Logs
+
 logs
-*.log
-npm-debug.log*
+.log
+npm-debug.log
 pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 
-# OS
-.DS_Store
+OS
 
-# Tests
+.DS_Store
+Thumbs.db
+Desktop.ini
+*~
+
+Tests
+
 /coverage
 /.nyc_output
 
-# IDEs and editors
+IDEs and editors
+
 /.idea
 .project
 .classpath
@@ -28,36 +38,60 @@ lerna-debug.log*
 .settings/
 *.sublime-workspace
 
-# IDE - VSCode
+IDE - VSCode
+
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
 
-# dotenv environment variable files
-.env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
+Variáveis de ambiente (bloqueia .env, .env.production, .env.local, etc., liberando apenas o modelo)
 
-# temp directory
+.env*
+!.env.example
+
+Credenciais, Certificados e Chaves Privadas
+
+firebase-credentials.json
+-firebase-adminsdk-.json
+*.pem
+*.key
+*.crt
+
+Backups de Banco de Dados e Dumps
+
+*.sql
+*.dump
+*.bak
+
+Arquivos temporários e uploads locais
+
 .temp
 .tmp
+/tmp
+/uploads
 
-# Runtime data
+Runtime data
+
 pids
 *.pid
 *.seed
 *.pid.lock
 
-# Diagnostic reports (https://nodejs.org/api/report.html)
-report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+Diagnostic reports
+
+report.[0-9].[0-9].[0-9].[0-9].json
+
+Prisma generated
 
 /generated/prisma
 
+Scripts locais e arquivos de teste do projeto
+
 bundler.py
 src.zip
+*.zip
 PROJETO_COMPLETO.txt
-
+teste.json
+fluxo_delivery_superfacilita.json
